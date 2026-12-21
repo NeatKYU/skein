@@ -434,6 +434,12 @@ svg { flex: 0 0 auto; }
 .menu-ask .confirm-btns { flex-wrap: wrap; }
 .menu-key { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .menu-ask code { font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
+/* 에이전트 종료를 묻는 칸 (agents.tsx의 EndAsk): 도크 카드 밖으로 삐져나오지 않는 너비, 머리는 목록 줄과 같은 상태 링 */
+.end-ask { width: 240px; gap: 4px; }
+.end-ask-head { display: flex; align-items: center; gap: 9px; min-width: 0; margin-bottom: 4px; }
+.end-ask-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.end-ask small { color: var(--muted); font-size: 11.5px; }
+.end-ask .confirm-btns { margin-top: 8px; }
 /* 파일 트리의 새 파일 · 새 폴더 이름 칸 (메뉴 안) */
 .menu-ask .menu-input { flex: none; width: 100%; height: 30px; font-size: 12.5px; font-family: inherit; }
 .ib.files-new.open { background: var(--hover); color: var(--text); }

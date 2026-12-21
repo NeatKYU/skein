@@ -8,7 +8,7 @@ import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useMenuBox, useShowBusy } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useMenuBox, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -1450,7 +1450,7 @@ export default function App() {
             onCopyPath={copyPath}
             agent={(() => {
               const t = tabs.find((x) => x.key === tabMenu.key);
-              return t?.kind === "agent" ? agents.find((a) => a.lead.id === t.id)?.lead : undefined;
+              return t?.kind === "agent" ? agents.find((a) => a.lead.id === t.id) : undefined;
             })()}
             leaving={leaving}
             onSleep={sleep}
@@ -1804,12 +1804,13 @@ function TabMenu(props: {
   onPin: (key: string) => void;
   onCopyPath: (tab: Extract<Tab, { kind: "file" }>) => void;
   /** 에이전트 탭이면 그 에이전트 (퇴근 · 종료, 왼쪽 목록 줄의 … 메뉴와 같다) */
-  agent?: Agent["lead"];
+  agent?: Agent;
   leaving: string[];
   onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;
 }) {
-  const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs, agent } = props;
+  const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs } = props;
+  const agent = props.agent?.lead;
   const tabKey = tab.key;
   /** 「에이전트 종료」를 누르고 한 번 더 묻는 중 */
   const [asking, setAsking] = useState(false);
@@ -1827,24 +1828,10 @@ function TabMenu(props: {
   };
   const key = (id: ShortcutId) => hint(id).trim().slice(1, -1);
   const pane = agent?.pane;
-  if (asking && agent && pane)
+  if (asking && props.agent && pane)
     return (
       <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
-        <div className="menu-ask">
-          <b>{agent.title}</b>
-          <span>
-            {agent.status === "working" || agent.status === "blocked" ? "하던 일을 멈추고 나가요." : "에이전트를 끝내요."} 자리도 같이
-            닫혀요. 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
-          </span>
-          <span className="confirm-btns">
-            <button type="button" className="pill danger" onClick={run(() => props.onEnd(pane))} autoFocus>
-              <Power size={13} /> 종료
-            </button>
-            <button type="button" className="pill" onClick={onClose}>
-              그만두기
-            </button>
-          </span>
-        </div>
+        <EndAsk of={props.agent} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />
       </div>
     );
   return (

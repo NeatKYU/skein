@@ -1159,7 +1159,55 @@ function GroupMenu(
   );
 }
 
-/** … 메뉴. 종료는 되돌릴 수 없으니 한 번 더 묻는다. */
+/** 끝낸 대화를 다시 여는 명령 (모르는 종류는 말하지 않는다) */
+const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume" };
+
+/** 지금 상태에서 종료하면 무엇이 멈추는지 한 줄 (`EndAsk`) */
+function endEffect({ lead: d, helpers }: Agent): string {
+  const busy = helpers.filter((h) => h.status === "working").length;
+  if (d.status === "working") return "하던 일을 멈추고 종료해요.";
+  if (d.status === "blocked") return "허락을 기다리던 일을 멈추고 종료해요.";
+  if (busy) return `일하는 팀원 ${busy}명도 같이 멈춰요.`;
+  if (d.bg) return `뒤에서 도는 일 ${d.bg}개도 같이 꺼져요.`;
+  if (d.status === "done") return "아직 안 읽은 보고가 있어요.";
+  if (d.status === "idle") return "쉬는 중이라 멈추는 일은 없어요.";
+  return "에이전트를 끝내요.";
+}
+
+/**
+ * 「에이전트 종료」를 누르면 메뉴 자리에서 한 번 더 묻는 칸. 목록 줄 · 퇴근한 줄 · 탭의 메뉴가 같이 쓴다.
+ * 머리는 목록 줄과 같은 상태 링, 글은 지금 상태에서 멈추는 것과 다시 여는 법 (2026-12-21 「종료, 취소로 나오게 해주고 모달좀 지금 상태에
+ * 맞게」: 전에는 세 곳에 따로 적혀 있었고, 쉬든 뒤에서 일이 돌든 거의 같은 글에 Codex도 claude --resume이라고 했다)
+ */
+export function EndAsk(props: { of: Agent | Sleeper; onEnd: () => void; onClose: () => void }) {
+  const { of } = props;
+  const agent = "lead" in of ? of : null;
+  const { kind, title } = "lead" in of ? of.lead : of;
+  const resume = RESUME[kind];
+  return (
+    <div className="menu-ask end-ask">
+      <span className="end-ask-head">
+        <RowMark kind={kind} status={agent ? agent.lead.status : "sleeping"} bg={!!agent && inBackground(agent.lead)} />
+        <b>{title}</b>
+      </span>
+      <span>{agent ? endEffect(agent) : "퇴근 명부에서 빠져요."}</span>
+      {resume && (
+        <small>
+          <code>{resume}</code>으로 다시 열 수 있어요.
+        </small>
+      )}
+      <span className="confirm-btns">
+        <button type="button" className="pill danger" onClick={props.onEnd} autoFocus>
+          <Power size={13} /> 종료
+        </button>
+        <button type="button" className="pill" onClick={props.onClose}>
+          취소
+        </button>
+      </span>
+    </div>
+  );
+}
+
 /** 퇴근한 줄의 … 메뉴: 깨우기 · 에이전트 종료 (퇴근 명부에서 빼기 = 다시 깨울 수 없다, 메뉴 안에서 한 번 더 묻는다) */
 function SleeperMenu(props: {
   s: Sleeper;
@@ -1179,20 +1227,7 @@ function SleeperMenu(props: {
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${s.title} 메뉴`}>
       {asking ? (
-        <div className="menu-ask">
-          <b>{s.title}</b>
-          <span>
-            퇴근 명부에서 빼요. 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
-          </span>
-          <span className="confirm-btns">
-            <button type="button" className="pill danger" onClick={run(() => props.onEnd(s))} autoFocus>
-              <Power size={13} /> 종료
-            </button>
-            <button type="button" className="pill" onClick={onClose}>
-              그만두기
-            </button>
-          </span>
-        </div>
+        <EndAsk of={s} onEnd={run(() => props.onEnd(s))} onClose={onClose} />
       ) : (
         <>
           <button
@@ -1214,8 +1249,12 @@ function SleeperMenu(props: {
   );
 }
 
+/** 에이전트 줄의 … 메뉴. 종료는 되돌릴 수 없으니 한 번 더 묻는다. */
 function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => void }) {
-  const { desk, at, onClose, leaving } = props;
+  const { at, onClose, leaving } = props;
+  // 메뉴를 연 뒤에 바뀐 상태도 따라간다 (`desk`는 메뉴를 열 때의 것)
+  const agent = props.agents.find((a) => a.lead.id === props.desk.id) ?? { lead: props.desk, helpers: [], doneHelpers: 0 };
+  const desk = agent.lead;
   const [asking, setAsking] = useState(false);
   // 같은 … 단추를 다시 누르면 단추가 닫는다
   const { box, pos } = useMenuBox(at, ".row-more.open", onClose, [asking]);
@@ -1229,21 +1268,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${desk.title} 메뉴`}>
       {asking ? (
-        <div className="menu-ask">
-          <b>{desk.title}</b>
-          <span>
-            {desk.status === "working" || desk.status === "blocked" ? "하던 일을 멈추고 나가요." : "에이전트를 끝내요."} 자리도
-            같이 닫혀요. 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
-          </span>
-          <span className="confirm-btns">
-            <button type="button" className="pill danger" onClick={run(() => props.onEnd(pane))} autoFocus>
-              <Power size={13} /> 종료
-            </button>
-            <button type="button" className="pill" onClick={onClose}>
-              그만두기
-            </button>
-          </span>
-        </div>
+        <EndAsk of={agent} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />
       ) : (
         <>
           {/* 구분선은 위에 보기가 있을 때만 (2026-12-17 「이렇게 하나만 있으면 구분선 없애줘」) */}
