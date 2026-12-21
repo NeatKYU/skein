@@ -201,17 +201,17 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     const [a, b] = [...body.querySelectorAll<HTMLElement>(":scope > .agent-block")];
     const from = a.querySelector<HTMLElement>(".row")!.getBoundingClientRect();
     const to = b.getBoundingClientRect();
-    const opts = (x: number, y: number) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
+    const opts = (x: number, y: number) => ({ bubbles: true, clientX: x, clientY: y, button: 0, buttons: 1 });
     let opened = 0;
     const count = () => opened++;
     window.addEventListener("click", count, true);
-    a.querySelector(".row")!.dispatchEvent(new PointerEvent("pointerdown", opts(from.left + 40, from.top + from.height / 2)));
+    a.querySelector(".row")!.dispatchEvent(new MouseEvent("mousedown", opts(from.left + 40, from.top + from.height / 2)));
     for (let i = 1; i <= 6; i++) {
-      window.dispatchEvent(new PointerEvent("pointermove", opts(from.left + 40, from.top + ((to.bottom - 4 - from.top) * i) / 6)));
+      window.dispatchEvent(new MouseEvent("mousemove", opts(from.left + 40, from.top + ((to.bottom - 4 - from.top) * i) / 6)));
       await sleep(30);
     }
     const line = !!document.querySelector(".drop-after, .drop-before");
-    window.dispatchEvent(new PointerEvent("pointerup", opts(from.left + 40, to.bottom - 4)));
+    window.dispatchEvent(new MouseEvent("mouseup", opts(from.left + 40, to.bottom - 4)));
     // 실제로는 끌기 뒤에 click이 따라온다: 열리지 않아야 한다
     a.querySelector<HTMLElement>(".row")!.click();
     await sleep(300);

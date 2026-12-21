@@ -461,17 +461,27 @@ export function AgentsPanel(props: PanelProps) {
   const teams = useTeams(groupNames);
   const teamOf = teamNames(groupNames, teams);
 
-  /** 줄(또는 폴더)을 누른 채 4px 넘게 움직이면 끌기. 같은 묶음 안의 줄 사이, 또는 폴더 사이에만 놓을 수 있다. */
-  const startDrag = (e: React.PointerEvent, what: Dragging["what"], key: string, group: string) => {
-    if (e.button !== 0) return;
+  /**
+   * 줄(또는 폴더)을 누른 채 위아래로 그 줄을 벗어나면 끌기. 같은 묶음 안의 줄 사이, 또는 폴더 사이에만 놓을 수 있다.
+   * 줄 안에서는 얼마를 움직여도 그냥 누른 것이다. 전에는 5px만 밀려도 끌기로 보고 이어지는 click을 버려서, 흐려지기만 하고
+   * 안 골라졌다 (2026-12-21 「에이전트를 클릭하면 드래그하는 모양으로 바뀌는데 … 선택이 안되고」).
+   * 포인터 이벤트 대신 마우스 이벤트로 듣는다: 앱이 잠깐 멈춘 사이 다음 줄을 벌써 누르고 있으면 WebKit이 앞 클릭의 pointerup을
+   * pointermove로 바꿔 보내서, 끝난 클릭이 끌기로 남아 다음 클릭을 먹고 순서까지 바꿨다. mouseup은 그때도 온다.
+   */
+  const startDrag = (e: React.MouseEvent, what: Dragging["what"], key: string, group: string) => {
+    // ⌃+클릭은 오른쪽 클릭이다 (메뉴가 뜨면 놓는 신호가 안 온다)
+    if (e.button !== 0 || e.ctrlKey) return;
     const y0 = e.clientY;
-    const x0 = e.clientX;
+    const row = e.currentTarget.getBoundingClientRect();
     let active = false;
     let target: Drop | null = null;
     const attr = what === "group" ? "data-group-key" : "data-drag-key";
-    const move = (m: PointerEvent) => {
+    const move = (m: MouseEvent) => {
+      // 놓는 신호를 놓쳤으면 (누르지 않고 움직이는 중) 여기서 끝낸다. `buttons`만 보면 안 된다: 지금 손가락 상태라 앱이 늦으면 끄는 중에도 0이다
+      if (!m.which && !m.buttons) return up();
       if (!active) {
-        if (Math.abs(m.clientY - y0) + Math.abs(m.clientX - x0) < 5) return;
+        // 줄 가장자리를 누르다 조금 밀려 나간 것(8px 안)도 끌기가 아니다
+        if (Math.abs(m.clientY - y0) < 8 || (m.clientY >= row.top && m.clientY <= row.bottom)) return;
         active = true;
         setDragging({ what, key, group });
         setMenu(null);
@@ -489,9 +499,8 @@ export function AgentsPanel(props: PanelProps) {
       setDrop(target);
     };
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("mousemove", move, true);
+      window.removeEventListener("mouseup", up, true);
       if (!active) return;
       dragged.current = true;
       window.setTimeout(() => (dragged.current = false), 0);
@@ -515,9 +524,8 @@ export function AgentsPanel(props: PanelProps) {
         return next;
       });
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
   };
   const dropClass = (key: string) => (drop?.key === key ? (drop.after ? " drop-after" : " drop-before") : "");
   // 모두 퇴근은 쉬는 에이전트만. 보고를 아직 안 본(안 읽음) 에이전트는 하나씩 보낸다.
@@ -583,7 +591,7 @@ export function AgentsPanel(props: PanelProps) {
                   type="button"
                   className="group-head"
                   onClick={() => !dragged.current && toggle(name)}
-                  onPointerDown={(e) => startDrag(e, "group", name, name)}
+                  onMouseDown={(e) => startDrag(e, "group", name, name)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setMenu(null);
@@ -962,7 +970,7 @@ type RowsProps = PanelProps & {
   menuFor: string | null;
   onMenu: (m: { desk: Desk; at: DOMRect } | null) => void;
   /** 줄을 누르기 시작했다 (끌기일 수도 있다) */
-  onGrab?: (e: React.PointerEvent) => void;
+  onGrab?: (e: React.MouseEvent) => void;
   /** 방금 끌기를 끝냈으면 true: 이어지는 click을 무시한다 */
   dragged?: { current: boolean };
 };
@@ -981,7 +989,7 @@ function AgentRows(props: RowsProps) {
           className={`row ${lead.status}${selected === lead.id ? " on" : ""}`}
           onClick={() => open(lead.id, false)}
           onDoubleClick={() => open(lead.id, true)}
-          onPointerDown={onGrab}
+          onMouseDown={onGrab}
           data-chat-id={lead.id}
           title={`${lead.title} · ${kindLabel(lead.kind)} · ${deskStatusText(lead)}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
