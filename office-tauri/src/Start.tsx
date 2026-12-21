@@ -163,6 +163,8 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
   const p = u.periods.find((x) => x.key === period) ?? u.periods[0];
   const h = heading(p, u);
   const { bars, max } = barsOf(p, u);
+  // 말풍선은 문장마다 한 줄
+  const mine = "이 맥에서 쓴 것만 셌어요\n같은 아이디를 쓰는 다른 사람 몫은 없어요";
   return (
     <>
       <div className="st-head">
@@ -178,7 +180,7 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
         </span>
       </div>
       <div className="st-hero">
-        <div className="st-big">
+        <div className="st-big" title={mine}>
           <b>{ko(p.tokens)}</b>
           <span>{h.label}</span>
         </div>

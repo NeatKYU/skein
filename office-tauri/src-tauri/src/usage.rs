@@ -7,9 +7,13 @@
 //! 기록마다 읽은 곳과 요약을 `usage.json`에 남겨 새로 붙은 줄만 읽는다. 처음 한 번(또는 64MB 넘게 밀렸을 때)만 전부 읽는데,
 //! 그건 따로 띄운 `skein usage-scan`이 낮은 우선순위로 한다 (`scan_apart`: 앱 메모리가 늘어난 채 남지 않게).
 //!
+//! 이 맥에서 쓴 것만 센다 (2026-12-21): 이 맥의 파일만 읽으니 같은 아이디로 다른 컴퓨터에서 쓴 것은 처음부터 없다. 다른 컴퓨터의
+//! 대화 기록이 옮겨 와 있어도 작업 폴더를 보고 뺀다 (`elsewhere`). 이 맥에서 쓴 것은 아이디가 여럿이어도 모두 더한다.
+//!
 //! 세는 법:
 //! - 토큰 = Claude 답 하나(`message.id`)의 입력 + 출력 + 캐시 쓰기 + 캐시 읽기. 같은 답이 블록마다 한 줄씩 적혀서 id마다 한 번만
 //!   (기록 파일 안에서만 견준다: 여러 파일에 겹치는 답은 2026-12-17 이 맥의 최근 30일에 0.07%). 팀원(도우미) 것도 센다.
+//!   갈라 낸(fork) 대화에 복사된 줄(`forkedFrom`)은 원래 기록에서 세니 뺀다 (2026-12-21 이 맥 12월에 2.8억이 두 번 세졌다).
 //!   `claude -p`(sdk-cli) 대화는 통째로 뺀다. Codex 토큰은 세지 않는다 (값을 Claude 요금표로 매겨서).
 //! - API로 샀다면 = 답마다 그 모델의 공식 요금표 값 (`RATES`). 그 전에는 캐시 읽기를 모델과 상관없이 입력의 0.1배로 어림했다.
 //! - 에이전트 = 그 기간에 사람이 말을 건 Claude 대화 + 사람이 연 Codex 대화(일을 시작한 것).
@@ -22,6 +26,7 @@
 //! - 최근 폴더 = 30일 안에 바뀐 Claude 대화의 폴더를 저장소 맨 위로 올려(브랜치 작업 폴더는 원래 저장소) 최근 순.
 //!   홈 · 임시 폴더 · 없어진 폴더 · `claude -p` 대화는 뺀다.
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
@@ -78,7 +83,7 @@ struct Sum {
     /// 대화 번호 (기록 파일 이름). 같은 번호의 기록 파일은 한 에이전트로 친다
     #[serde(default)]
     sid: String,
-    /// 에이전트 · 일한 시간에서 뺀다: `claude -p`, `codex exec` · 하위 스레드 · 벤치마크 (토큰은 Claude면 센다)
+    /// 통계에서 통째로 뺀다: `claude -p`, `codex exec` · 하위 스레드 · 벤치마크 · 다른 컴퓨터의 Codex 대화
     skip: bool,
     cwd: String,
     /// 유닉스 시(밀리초 / 1시간) → [토큰, 값(백만분의 1달러)]
@@ -110,6 +115,9 @@ struct AnswerLine {
     sidechain: bool,
     message: Option<AnswerMsg>,
     cwd: Option<String>,
+    /// 갈라 낸 대화에 복사된 원래 대화의 줄 (원래 기록에서 센다)
+    #[serde(rename = "forkedFrom")]
+    forked: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -159,6 +167,8 @@ struct PromptLine {
     compact: bool,
     message: Option<PromptMsg>,
     cwd: Option<String>,
+    #[serde(rename = "forkedFrom")]
+    forked: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +224,9 @@ struct TurnLine {
     duration: i64,
     #[serde(default, rename = "isSidechain")]
     sidechain: bool,
+    cwd: Option<String>,
+    #[serde(rename = "forkedFrom")]
+    forked: Option<IgnoredAny>,
 }
 
 /// 줄 앞 `n`바이트 (글자 중간에서 자르지 않게)
@@ -281,6 +294,21 @@ fn price(model: &str, fast: bool, used: &Used) -> f64 {
     let long = if name == "haiku-5-5" && prompt > 100_000 { 5.0 } else { 1.0 };
     let fast = if fast { 2.0 } else { 1.0 };
     (input * (i + 1.25 * w5 + 2.0 * w1h) + output * o + read * r) * long * fast
+}
+
+/// 다른 컴퓨터에서 한 일인지: 작업 폴더가 이 맥의 내 홈이 아닌 홈 폴더 안이다 (다른 맥 `/Users/<남>`, 클라우드 · 리눅스 `/home/…`,
+/// 윈도우 `C:\…`)
+fn elsewhere(cwd: &str, home: &str) -> bool {
+    let inside = |dir: &str| cwd.strip_prefix(dir).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let other_mac = inside("/Users") && !inside(home) && !inside("/Users/Shared");
+    other_mac || inside("/home") || inside("/root") || cwd.as_bytes().get(1) == Some(&b':')
+}
+
+/// 이 맥에서 이 대화로 한 일인지 (갈라 낼 때 복사된 줄 · 다른 컴퓨터에서 온 줄이 아닌지)
+fn ours(forked: &Option<IgnoredAny>, cwd: &Option<String>) -> bool {
+    static HOME: OnceLock<String> = OnceLock::new();
+    let home = HOME.get_or_init(|| home().to_string_lossy().to_string());
+    forked.is_none() && !cwd.as_deref().is_some_and(|c| elsewhere(c, home))
 }
 
 /// 줄 맨 앞 쪽의 `"timestamp":"…"` (Codex 줄은 이것이 첫 칸이다)
@@ -353,7 +381,7 @@ impl Sum {
         if head(line, 300).contains("\"subtype\":\"turn_duration\"") {
             if let Ok(t) = serde_json::from_str::<TurnLine>(line) {
                 if let (false, Some(end)) = (t.sidechain, t.timestamp.as_deref().and_then(iso_ms)) {
-                    if self.kind == CLAUDE && t.duration > 0 {
+                    if self.kind == CLAUDE && t.duration > 0 && ours(&t.forked, &t.cwd) {
                         self.turns.push((end, t.duration));
                     }
                 }
@@ -367,7 +395,9 @@ impl Sum {
                     if self.cwd.is_empty() {
                         self.cwd = a.cwd.clone().unwrap_or_default();
                     }
-                    self.answered(a);
+                    if ours(&a.forked, &a.cwd) {
+                        self.answered(a);
+                    }
                     return;
                 }
             }
@@ -379,6 +409,7 @@ impl Sum {
                 }
                 let human = p.kind == "user"
                     && self.kind == CLAUDE
+                    && ours(&p.forked, &p.cwd)
                     && !p.sidechain
                     && !p.meta
                     && !p.compact
@@ -405,7 +436,8 @@ impl Sum {
                 self.skip = !by_hand
                     || p.parent_thread_id.is_some()
                     || p.thread_source.as_deref() == Some("subagent")
-                    || self.cwd.contains("/benchmarks/");
+                    || self.cwd.contains("/benchmarks/")
+                    || !ours(&None, &Some(self.cwd.clone()));
             }
             return;
         }
@@ -1011,11 +1043,11 @@ mod tests {
         s
     }
 
-    const PROMPT: &str = r#"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"이거 고쳐줘"},"uuid":"u1","timestamp":"2026-12-17T01:00:00.000Z","entrypoint":"cli","cwd":"/Users/me/dev/app","sessionId":"s1"}"#;
+    const PROMPT: &str = r#"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"이거 고쳐줘"},"uuid":"u1","timestamp":"2026-12-17T01:00:00.000Z","entrypoint":"cli","cwd":"/Volumes/dev/app","sessionId":"s1"}"#;
 
     fn answer(id: &str, at: &str, out: u64) -> String {
         format!(
-            r#"{{"parentUuid":"u1","isSidechain":false,"message":{{"model":"claude-opus-4-5","id":"{id}","type":"message","role":"assistant","content":[{{"type":"text","text":"네"}}],"usage":{{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":{out},"iterations":[{{"input_tokens":3}}]}}}},"type":"assistant","uuid":"a1","timestamp":"{at}","cwd":"/Users/me/dev/app"}}"#
+            r#"{{"parentUuid":"u1","isSidechain":false,"message":{{"model":"claude-opus-4-5","id":"{id}","type":"message","role":"assistant","content":[{{"type":"text","text":"네"}}],"usage":{{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":{out},"iterations":[{{"input_tokens":3}}]}}}},"type":"assistant","uuid":"a1","timestamp":"{at}","cwd":"/Volumes/dev/app"}}"#
         )
     }
 
@@ -1029,13 +1061,13 @@ mod tests {
         let tool = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"\"type\":\"assistant\""}]},"timestamp":"2026-12-17T01:05:00.000Z"}"#;
         let synthetic = answer("msg_x", "2026-12-17T03:00:00.000Z", 0).replace("claude-opus-4-5", "<synthetic>");
         // Claude Code가 적은 턴 시간 (팀원 것은 빼고)
-        let turn = r#"{"parentUuid":"a1","isSidechain":false,"type":"system","subtype":"turn_duration","durationMs":601000,"messageCount":4,"timestamp":"2026-12-17T01:10:01.000Z","cwd":"/Users/me/dev/app"}"#;
+        let turn = r#"{"parentUuid":"a1","isSidechain":false,"type":"system","subtype":"turn_duration","durationMs":601000,"messageCount":4,"timestamp":"2026-12-17T01:10:01.000Z","cwd":"/Volumes/dev/app"}"#;
         let side_turn = turn.replace("\"isSidechain\":false", "\"isSidechain\":true");
         let s = claude(&[PROMPT, &a1, tool, &a2, &a3, &synthetic, turn, &side_turn]);
         assert_eq!(s.turns, vec![(iso_ms("2026-12-17T01:10:01.000Z").unwrap(), 601_000)]);
         let tokens: u64 = s.hours.values().map(|v| v[0]).sum();
         assert_eq!(tokens, (10 + 100 + 1000 + 50) + (10 + 100 + 1000 + 5));
-        assert_eq!(s.cwd, "/Users/me/dev/app");
+        assert_eq!(s.cwd, "/Volumes/dev/app");
         assert_eq!(s.prompts.len(), 1);
         // 말한 때부터 마지막 답까지 10분
         let spans: Vec<_> = s.all_spans().collect();
@@ -1085,6 +1117,29 @@ mod tests {
     }
 
     #[test]
+    fn leaves_out_other_computers_and_copied_lines() {
+        for here in ["/Users/me", "/Users/me/dev", "/Users/Shared/dev", "/Volumes/dev", "/private/tmp/x", "/workspace", ""] {
+            assert!(!elsewhere(here, "/Users/me"), "{here}");
+        }
+        for there in ["/Users/you/dev", "/Users/meme", "/home/user/app", "/root", "C:\\Users\\me\\app"] {
+            assert!(elsewhere(there, "/Users/me"), "{there}");
+        }
+        let turn = r#"{"type":"system","subtype":"turn_duration","durationMs":1000,"timestamp":"2026-12-17T01:10:01.000Z","cwd":"/Volumes/dev/app"}"#;
+        let lines = [PROMPT.to_string(), answer("msg_1", "2026-12-17T01:00:05.000Z", 20), turn.to_string()];
+        let read = |change: &dyn Fn(&String) -> String| {
+            let lines: Vec<String> = lines.iter().map(change).collect();
+            let s = claude(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+            (s.prompts.len(), s.hours.len(), s.turns.len())
+        };
+        assert_eq!(read(&|l| l.clone()), (1, 1, 1));
+        // 다른 사람 맥에서 옮겨 온 기록
+        assert_eq!(read(&|l| l.replace("/Volumes/dev/app", "/Users/someone-else/app")), (0, 0, 0));
+        // 갈라 낸 대화에 복사된 원래 대화의 줄
+        let copy = r#""forkedFrom":{"sessionId":"s0","messageUuid":"u0"},"cwd":"#;
+        assert_eq!(read(&|l| l.replace("\"cwd\":", copy)), (0, 0, 0));
+    }
+
+    #[test]
     fn leaves_out_commands_notes_and_helpers_work() {
         let note = r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"<command-name>/clear</command-name>"},"timestamp":"2026-12-17T02:00:00.000Z"}"#;
         let resumed = r#"{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation"},"timestamp":"2026-12-17T02:00:00.000Z"}"#;
@@ -1106,7 +1161,7 @@ mod tests {
     #[test]
     fn reads_codex_turns_and_skips_exec() {
         let meta = |who: &str| {
-            format!(r#"{{"timestamp":"2026-12-17T01:00:00.000Z","type":"session_meta","payload":{{"id":"x","cwd":"/Users/me/dev/app","originator":"{who}"}}}}"#)
+            format!(r#"{{"timestamp":"2026-12-17T01:00:00.000Z","type":"session_meta","payload":{{"id":"x","cwd":"/Volumes/dev/app","originator":"{who}"}}}}"#)
         };
         let start = r#"{"timestamp":"2026-12-17T01:00:01.000Z","type":"event_msg","payload":{"type":"task_started"}}"#;
         let done = r#"{"timestamp":"2026-12-17T01:03:01.000Z","type":"event_msg","payload":{"type":"task_complete"}}"#;
