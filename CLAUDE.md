@@ -219,7 +219,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
 - git을 다시 읽는 것(바뀐 파일, 파일 목록, 깃 그래프)은 그 저장소에서 일하는 에이전트의 상태가 바뀔 때만, 1.5초에 한 번으로 모아서 한다.
   큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
   뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
-- 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/Skein.app`
+- 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/Skein.app` (정식 설정이라 느리다. 이 맥에 깔 때는 아래 설치 줄의 가벼운 설정)
 - 셸(키퍼 자리의 홀더, Skein 안의 셸)에는 기본 환경만 물려준다 (`term.rs`의 `shell_env`: HOME·USER·LOGNAME·SHELL·PATH·TMPDIR·LANG·LC_*·SSH_AUTH_SOCK·ZDOTDIR와
   macOS 것 몇 개, 그 위에 TERM·COLORTERM·SKEIN_PANE·SKEIN_KEEP). 나머지는 로그인 셸이 `.zprofile`·`.zshrc`에서 다시 채운다. 2026-12-14 전에는 Skein을 띄운 쪽의 환경이
   그대로 내려가서, Claude가 `install-app.sh --open`으로 켠 Skein이면(`open`은 부른 쪽의 환경을 앱에 넘긴다) Claude Code의 `GIT_EDITOR=true`·`AI_AGENT`·`CLAUDE_CONFIG_DIR`가
@@ -229,6 +229,11 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   그 안의 에이전트가 모두 꺼진다 (`MacOS/skein$`로). 다시 깔 때는 지우고 새로 복사해야(`rm -rf` + `ditto`) 떠 있는 키퍼의 실행 파일이 다치지 않는다.
 - 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/Skein.app`에 깔고
   (Finder 응용 프로그램·Launchpad에 보이게), 떠 있던 Skein을 끄고 새 것을 뒤에서 켠다. 빌드 폴더의 앱은 앱 목록에 안 보인다.
+  보통은 가벼운 설정(`src-tauri/Cargo.toml`의 `[profile.local]`)으로 `target/local`에 빌드한다 (2026-12-21 「점점 앱을 다시 설치하는게 오래걸리는데 왜 그런거임?」):
+  정식(release)은 `lto = true` + `codegen-units = 1`이라 화면 한 줄만 고쳐도 앱 전체를 코어 하나로 다시 묶는다. 코드가 커지며 12월 초 50초 → 1분 반~2분이 됐고, 맥이 바쁘면 10~15분이었다.
+  가벼운 설정은 바뀐 조각만 다시 만든다: 맥이 바쁠 때 재도 타입 검사부터 묶기까지 전체가 화면만 고치면 15~18초, Rust를 고치면 19~23초 (처음이나 판 번호가 바뀐 뒤 한 번은 몇 분).
+  `lto`는 꼭 `"off"`: `false`면 앱 조각들끼리 다시 맞추느라 거의 전부를 새로 만든다 (화면만 고쳐도 76초). 대신 실행 파일이 10.8 → 12.4MB, 터미널 화면 해석 속도가 정식의 70%.
+  정식 설정으로 깔기 = `--release` (README의 처음 까는 법과 업데이트).
   깔기 전에 `scripts/sign-app.sh`가 늘 같은 자체 서명 인증서로 서명한다 (2026-12-10 「clear나 새 에이전트를 켤 때마다 권한을 달라고 반복」).
   빌드가 붙이는 링커 임시 서명(adhoc)이면 macOS 개인정보 보호(TCC)가 앱을 빌드마다 바뀌는 cdhash로만 기억해서, 다시 깔 때마다
   폴더 허락(바탕화면·문서·다운로드·사진·음악)이 사라졌다. 키퍼가 띄운 에이전트가 하는 일은 모두 `/Applications/Skein.app`이 한 일로 치고

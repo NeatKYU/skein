@@ -182,14 +182,14 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 git clone https://github.com/NeatKYU/skein.git
 cd skein/office-tauri
 npm install
-sh scripts/install-app.sh --open
+sh scripts/install-app.sh --release --open
 ```
 
 처음 빌드는 몇 분 걸려요. 끝나면 `/Applications/Skein.app`에 깔리고 뒤에서 켜져요.
 처음 켜면 쓸 에이전트를 고르는 창이 뜨고 (이 맥에 깔린 것은 미리 켜져 있어요), `+` 메뉴의 「프로젝트 추가…」로 폴더나 GitHub 저장소를 더하면 시작이에요.
 에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 다시 깔아도 기억해요.
 
-**업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
+**업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
 판은 `skein-v1.2.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 <details>
