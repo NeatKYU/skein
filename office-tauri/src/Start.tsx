@@ -163,7 +163,6 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
   const p = u.periods.find((x) => x.key === period) ?? u.periods[0];
   const h = heading(p, u);
   const { bars, max } = barsOf(p, u);
-  const claudeOnly = "Claude 토큰을 모델 값으로 어림했어요 (Codex는 빼고)";
   return (
     <>
       <div className="st-head">
@@ -200,7 +199,7 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
           <span>일한 시간</span>
           <b>{hours(p.work_ms)}</b>
         </div>
-        <div className="st-kp" title={claudeOnly}>
+        <div className="st-kp" title="Anthropic 공식 요금표로 셌어요 (Claude 토큰만, Codex는 빼고)">
           <span>API로 샀다면</span>
           <b>${Math.round(p.cost).toLocaleString("en-US")}</b>
         </div>

@@ -7,12 +7,11 @@
 //! 기록마다 읽은 곳과 요약을 `usage.json`에 남겨 새로 붙은 줄만 읽는다. 처음 한 번(또는 64MB 넘게 밀렸을 때)만 전부 읽는데,
 //! 그건 따로 띄운 `skein usage-scan`이 낮은 우선순위로 한다 (`scan_apart`: 앱 메모리가 늘어난 채 남지 않게).
 //!
-//! 세는 법 (시안 숫자와 같게):
+//! 세는 법:
 //! - 토큰 = Claude 답 하나(`message.id`)의 입력 + 출력 + 캐시 쓰기 + 캐시 읽기. 같은 답이 블록마다 한 줄씩 적혀서 id마다 한 번만
 //!   (기록 파일 안에서만 견준다: 여러 파일에 겹치는 답은 2026-12-17 이 맥의 최근 30일에 0.07%). 팀원(도우미) 것도 센다.
-//!   `claude -p`(sdk-cli) 대화는 통째로 뺀다. Codex 토큰은 세지 않는다 (값 어림을 Claude 값으로 해서).
-//! - API로 샀다면 = (입력 + 5×출력 + 2×캐시 쓰기 + 0.1×캐시 읽기) × 모델 값. 모델 값은 Claude Code가 대화마다 적은 비용
-//!   (`cost-state`)에 맞춘 어림이다: 100만 토큰당 Opus 2.93 · Fable 6.05 · Sonnet 1.76 · Haiku 0.59달러.
+//!   `claude -p`(sdk-cli) 대화는 통째로 뺀다. Codex 토큰은 세지 않는다 (값을 Claude 요금표로 매겨서).
+//! - API로 샀다면 = 답마다 그 모델의 공식 요금표 값 (`RATES`). 그 전에는 캐시 읽기를 모델과 상관없이 입력의 0.1배로 어림했다.
 //! - 에이전트 = 그 기간에 사람이 말을 건 Claude 대화 + 사람이 연 Codex 대화(일을 시작한 것).
 //!   `codex exec` · Codex 하위 스레드 · 벤치마크 폴더는 뺀다. 대화 번호가 같은 기록 파일은 하나로 (2026-12-10 저장소 폴더 이름을
 //!   바꾼 뒤 이어 한 대화는 Claude Code가 새 프로젝트 폴더에 통째로 복사해 두 곳에 있다).
@@ -40,7 +39,7 @@ const DAY: i64 = 24 * HOUR;
 /// 말 하나에 마지막 답까지 이보다 오래 걸렸으면 일한 시간으로 치지 않는다 (열어 둔 채 밤을 넘긴 대화)
 const SPAN_MAX: i64 = 6 * HOUR;
 /// 요약 칸이나 세는 법을 바꾸면 올린다 (전에 읽은 기록도 처음부터 다시 읽는다)
-const CACHE_V: u32 = 4;
+const CACHE_V: u32 = 5;
 /// 잔디는 늘 이만큼 주 (이번 주가 맨 오른쪽, 첫 기록 앞 날은 빈칸)
 const GRASS_WEEKS: i64 = 21;
 
@@ -82,7 +81,7 @@ struct Sum {
     /// 에이전트 · 일한 시간에서 뺀다: `claude -p`, `codex exec` · 하위 스레드 · 벤치마크 (토큰은 Claude면 센다)
     skip: bool,
     cwd: String,
-    /// 유닉스 시(밀리초 / 1시간) → [토큰, 어림 값(백만분의 1달러)]
+    /// 유닉스 시(밀리초 / 1시간) → [토큰, 값(백만분의 1달러)]
     hours: BTreeMap<i64, [u64; 2]>,
     /// 사람이 말한 때 (Codex는 일을 시작한 때), 밀리초
     prompts: Vec<i64>,
@@ -93,10 +92,13 @@ struct Sum {
     /// Claude Code가 적은 턴: 끝난 때 · 걸린 시간 (밀리초)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     turns: Vec<(i64, i64)>,
-    /// 최근 답 id → 이미 센 [입력, 출력, 캐시 쓰기, 캐시 읽기] · 시 · 모델 값 (같은 답이 여러 줄이라)
+    /// 최근 답 id → 이미 센 토큰 · 시 · 값 (같은 답이 여러 줄이라). 판 4까지는 `recent`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    recent: Vec<(String, [u64; 4], i64, f64)>,
+    seen: Vec<(String, Used, i64, u64)>,
 }
+
+/// 답 하나의 토큰: [입력, 출력, 5분 캐시 쓰기, 1시간 캐시 쓰기, 캐시 읽기]
+type Used = [u64; 5];
 
 #[derive(Deserialize)]
 struct AnswerLine {
@@ -123,6 +125,25 @@ struct Tokens {
     output_tokens: Option<u64>,
     cache_creation_input_tokens: Option<u64>,
     cache_read_input_tokens: Option<u64>,
+    /// 캐시 쓰기를 두는 시간으로 나눈 것 (값이 다르다)
+    cache_creation: Option<Writes>,
+    /// 빠른 모드(`/fast`)면 "fast"
+    speed: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Writes {
+    ephemeral_1h_input_tokens: Option<u64>,
+}
+
+impl Tokens {
+    fn split(&self) -> Used {
+        let write = self.cache_creation_input_tokens.unwrap_or(0);
+        // 나눈 것이 없으면 API의 처음 값인 5분
+        let hour = self.cache_creation.as_ref().and_then(|c| c.ephemeral_1h_input_tokens).unwrap_or(0).min(write);
+        let read = self.cache_read_input_tokens.unwrap_or(0);
+        [self.input_tokens.unwrap_or(0), self.output_tokens.unwrap_or(0), write - hour, hour, read]
+    }
 }
 
 #[derive(Deserialize)]
@@ -217,19 +238,49 @@ struct CodexMetaPayload {
     thread_source: Option<String>,
 }
 
-/// 100만 토큰당 달러 (입력 기준으로 맞춘 값, 맨 위 설명)
-fn rate(model: &str) -> f64 {
-    if model.contains("opus") {
-        2.93
-    } else if model.contains("fable") {
-        6.05
-    } else if model.contains("sonnet") {
-        1.76
-    } else if model.contains("haiku") {
-        0.59
-    } else {
-        0.0
-    }
+/// Anthropic 공식 요금표 (platform.claude.com/docs/en/about-claude/pricing, 2026-12-21에 옮겨 적음).
+/// 100만 토큰당 달러로 (모델, 입력, 출력, 캐시 읽기). 캐시 쓰기는 모두 입력의 1.25배(5분 두기) · 2배(1시간 두기)다.
+/// 계열마다 새 모델을 맨 위에 둔다 (표에 없는 모델은 그 줄로 매긴다)
+const RATES: &[(&str, f64, f64, f64)] = &[
+    ("fable-5-2", 8.0, 40.0, 0.2),
+    ("fable-5-1", 10.0, 50.0, 0.25),
+    ("fable-5", 10.0, 50.0, 1.0),
+    ("mythos-5-2", 8.0, 40.0, 0.2),
+    ("mythos-5-1", 10.0, 50.0, 0.25),
+    ("mythos-5", 10.0, 50.0, 1.0),
+    ("opus-5-5", 4.0, 20.0, 0.2),
+    ("opus-5", 5.0, 25.0, 0.5),
+    ("opus-4-8", 5.0, 25.0, 0.5),
+    ("opus-4-7", 5.0, 25.0, 0.5),
+    ("opus-4-6", 5.0, 25.0, 0.5),
+    ("opus-4-5", 5.0, 25.0, 0.5),
+    ("opus-4-1", 15.0, 75.0, 1.5),
+    ("opus-4", 15.0, 75.0, 1.5),
+    ("sonnet-5-5", 2.0, 10.0, 0.1),
+    ("sonnet-5", 2.0, 10.0, 0.2),
+    ("sonnet-4-6", 3.0, 15.0, 0.3),
+    ("sonnet-4-5", 3.0, 15.0, 0.3),
+    ("sonnet-4", 3.0, 15.0, 0.3),
+    ("haiku-5-5", 0.1, 0.5, 0.01),
+    ("haiku-4-5", 1.0, 5.0, 0.1),
+];
+
+/// 모델의 요금 줄. 뒤에 날짜 같은 꼬리가 붙은 이름(`claude-haiku-4-5-20251001`)도 알아보고, 모르는 계열이면 없음
+fn rate(model: &str) -> Option<&'static (&'static str, f64, f64, f64)> {
+    let name = model.rsplit("claude-").next().unwrap_or(model);
+    let is = |r: &str| name.strip_prefix(r).is_some_and(|tail| !tail.starts_with('-') || tail.starts_with("-20"));
+    let family = |r: &str| name.contains(r.split('-').next().unwrap_or(r));
+    RATES.iter().find(|r| is(r.0)).or_else(|| RATES.iter().find(|r| family(r.0)))
+}
+
+/// 답 하나의 값 (백만분의 1달러). Haiku 5.5는 프롬프트(캐시까지)가 10만 토큰을 넘은 요청이 5배, 빠른 모드는 모두 2배다
+fn price(model: &str, fast: bool, used: &Used) -> f64 {
+    let Some(&(name, input, output, read)) = rate(model) else { return 0.0 };
+    let prompt = used.iter().sum::<u64>() - used[1];
+    let [i, o, w5, w1h, r] = used.map(|n| n as f64);
+    let long = if name == "haiku-5-5" && prompt > 100_000 { 5.0 } else { 1.0 };
+    let fast = if fast { 2.0 } else { 1.0 };
+    (input * (i + 1.25 * w5 + 2.0 * w1h) + output * o + read * r) * long * fast
 }
 
 /// 줄 맨 앞 쪽의 `"timestamp":"…"` (Codex 줄은 이것이 첫 칸이다)
@@ -264,38 +315,32 @@ impl Sum {
             return;
         }
         let id = m.id.unwrap_or_default();
-        let found = if id.is_empty() { None } else { self.recent.iter().position(|r| r.0 == id) };
+        let found = if id.is_empty() { None } else { self.seen.iter().position(|r| r.0 == id) };
         // 일한 구간은 답이 처음 적힌 때로 (같은 답의 다음 블록 줄은 넘긴다: 시안의 셈과 같다)
         if !a.sidechain && found.is_none() {
             self.worked(t);
         }
         let Some(u) = m.usage else { return };
-        let cur = [
-            u.input_tokens.unwrap_or(0),
-            u.output_tokens.unwrap_or(0),
-            u.cache_creation_input_tokens.unwrap_or(0),
-            u.cache_read_input_tokens.unwrap_or(0),
-        ];
-        let (before, hour, price) = match found {
+        let (before, hour, paid) = match found {
             Some(i) => {
-                let r = self.recent.remove(i);
+                let r = self.seen.remove(i);
                 (r.1, r.2, r.3)
             }
-            None => ([0; 4], t.div_euclid(HOUR), rate(m.model.as_deref().unwrap_or(""))),
+            None => ([0; 5], t.div_euclid(HOUR), 0),
         };
-        let now: [u64; 4] = std::array::from_fn(|i| before[i].max(cur[i]));
-        let d: [u64; 4] = std::array::from_fn(|i| now[i] - before[i]);
-        let tokens: u64 = d.iter().sum();
+        let cur = u.split();
+        let used: Used = std::array::from_fn(|i| before[i].max(cur[i]));
+        let cost = price(m.model.as_deref().unwrap_or(""), u.speed.as_deref() == Some("fast"), &used).round() as u64;
+        let tokens = used.iter().sum::<u64>() - before.iter().sum::<u64>();
         if tokens > 0 {
-            let eq = d[0] as f64 + 5.0 * d[1] as f64 + 2.0 * d[2] as f64 + 0.1 * d[3] as f64;
             let h = self.hours.entry(hour).or_default();
             h[0] += tokens;
-            h[1] += (eq * price) as u64;
+            h[1] += cost.saturating_sub(paid);
         }
         if !id.is_empty() {
-            self.recent.push((id, now, hour, price));
-            if self.recent.len() > 4 {
-                self.recent.remove(0);
+            self.seen.push((id, used, hour, cost.max(paid)));
+            if self.seen.len() > 4 {
+                self.seen.remove(0);
             }
         }
     }
@@ -594,7 +639,7 @@ fn sums() -> Vec<Sum> {
         let old = now_ms() - DAY;
         for c in cache.values_mut() {
             if c.s.prompts.last().copied().unwrap_or(0) < old && c.s.hours.keys().next_back().copied().unwrap_or(0) * HOUR < old {
-                c.s.recent.clear();
+                c.s.seen.clear();
             }
         }
         let file = CacheFile { v: CACHE_V, files: std::mem::take(cache) };
@@ -662,7 +707,7 @@ pub struct Usage {
 pub struct Period {
     pub key: &'static str,
     pub tokens: u64,
-    /// API로 샀다면 (달러, 어림)
+    /// API로 샀다면 (달러, 공식 요금표)
     pub cost: f64,
     pub agents: u32,
     /// 그 가운데 Codex
@@ -996,11 +1041,47 @@ mod tests {
         let spans: Vec<_> = s.all_spans().collect();
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].1 - spans[0].0, 10 * 60_000);
-        // 값: Opus 100만 입력 토큰당 2.93달러 (출력 5배 · 캐시 쓰기 2배 · 캐시 읽기 0.1배), 답마다 내림
+        // 값: 답마다 한 번, 나눈 것이 없는 캐시 쓰기는 5분 값 (Opus 4.5: 입력 5 · 쓰기 6.25 · 읽기 0.5 · 출력 25달러)
         let cost: u64 = s.hours.values().map(|v| v[1]).sum();
-        let eq = |o: f64| 10.0 + 5.0 * o + 200.0 + 100.0;
-        let want = (eq(50.0) + eq(5.0)) * 2.93;
-        assert!((cost as f64 - want).abs() < 3.0, "{cost} {want}");
+        let answer = |out: u64| 10 * 5 + 625 + 1000 / 2 + out * 25;
+        assert_eq!(cost, answer(50) + answer(5));
+    }
+
+    #[test]
+    fn prices_like_the_official_list() {
+        // 입력 · 출력 · 5분 쓰기 · 1시간 쓰기 · 읽기 100만 토큰씩의 값을 더한 것
+        for (model, want) in [
+            ("claude-fable-5-2", 8.0 + 40.0 + 10.0 + 16.0 + 0.2),
+            ("claude-fable-5-1", 10.0 + 50.0 + 12.5 + 20.0 + 0.25),
+            ("claude-fable-5", 10.0 + 50.0 + 12.5 + 20.0 + 1.0),
+            ("claude-opus-5-5", 4.0 + 20.0 + 5.0 + 8.0 + 0.2),
+            ("claude-opus-5", 5.0 + 25.0 + 6.25 + 10.0 + 0.5),
+            ("claude-opus-4-8", 5.0 + 25.0 + 6.25 + 10.0 + 0.5),
+            ("claude-opus-4-20250514", 15.0 + 75.0 + 18.75 + 30.0 + 1.5),
+            ("claude-sonnet-5-5", 2.0 + 10.0 + 2.5 + 4.0 + 0.1),
+            ("claude-sonnet-5", 2.0 + 10.0 + 2.5 + 4.0 + 0.2),
+            ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 3.0 + 15.0 + 3.75 + 6.0 + 0.3),
+            ("claude-haiku-5-5", 0.5 + 2.5 + 0.625 + 1.0 + 0.05),
+            ("claude-haiku-4-5-20251001", 1.0 + 5.0 + 1.25 + 2.0 + 0.1),
+            // 표에 없는 새 모델은 같은 계열의 가장 새것으로, 모르는 계열은 값을 매기지 않는다
+            ("claude-opus-6", 37.2),
+            ("claude-opus-5-9", 37.2),
+            ("gpt-6-astra", 0.0),
+        ] {
+            let got = price(model, false, &[1_000_000; 5]) / 1e6;
+            assert!((got - want).abs() < 1e-9, "{model}: {got} {want}");
+            assert!((price(model, true, &[1_000_000; 5]) / 1e6 - 2.0 * want).abs() < 1e-9);
+        }
+        // Haiku 5.5는 프롬프트(캐시까지)가 10만 토큰을 넘을 때만 비싸다. 출력은 넣지 않는다
+        let haiku = |read: u64| price("claude-haiku-5-5", false, &[10_000, 1_000_000, 0, 0, read]);
+        assert!((haiku(90_000) - (1_000.0 + 500_000.0 + 900.0)).abs() < 1e-6);
+        assert!((haiku(90_001) - 5.0 * (1_000.0 + 500_000.0 + 900.01)).abs() < 1e-6);
+        // 캐시 쓰기는 두는 시간으로 나눈다
+        let u: Tokens = serde_json::from_str(
+            r#"{"input_tokens":1,"output_tokens":2,"cache_creation_input_tokens":30,"cache_read_input_tokens":4,"cache_creation":{"ephemeral_5m_input_tokens":10,"ephemeral_1h_input_tokens":20},"speed":"standard"}"#,
+        )
+        .unwrap();
+        assert_eq!(u.split(), [1, 2, 10, 20, 4]);
     }
 
     #[test]
