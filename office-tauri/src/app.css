@@ -1057,9 +1057,10 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .chg { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .chg-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
 .chg-row:hover { background: var(--hover); }
-.chg-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+/* 좁으면 폴더 글이 먼저, 그다음 이름이 …로 준다. 숫자는 그대로 (2026-12-21: 이름이 안 줄어 「+5」가 줄 밖으로 밀려 되돌리기 단추에 겹쳤다) */
+.chg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .chg-dir { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chg-n { display: flex; gap: 6px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chg-n { flex: none; display: flex; gap: 6px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .st { display: grid; place-items: center; flex: 0 0 auto; width: 20px; height: 20px; border-radius: 6px; font-size: 10.5px; font-weight: 800; }
 .st-M { background: var(--report-soft); color: var(--report); }
 .st-A, .st-N { background: var(--work-soft); color: var(--work); }
