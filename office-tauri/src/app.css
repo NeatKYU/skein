@@ -181,7 +181,9 @@ svg { flex: 0 0 auto; }
 .dock { grid-row: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 6px 0 0 12px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
 .dock-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .dock .pane { background: transparent; box-shadow: none; border-radius: 0; }
-.dock .pane-head { min-height: 56px; padding: 10px 8px 6px 14px; }
+/* 파일 · 찾기의 저장소 고르기 줄 = 에이전트 탭의 첫 줄(.group-line)과 같은 높이: 탭을 바꿔도 첫 줄이 제자리
+   (2026-12-21 「파일 선택 부분이랑 너무 거리가 멀어 에이전트탭 정도 여백이면 좋겠어」: 13px 더 아래에 있었다) */
+.dock .pane-head { min-height: 0; padding: 2px 8px 11px 14px; }
 /* 로고는 펼친 · 접은 도크에서 같은 크기 · 같은 자리 (위 14px · 왼쪽 26px): 접고 펼 때 움직이지 않게 (2026-12-16 「접을 때 아이콘이 살짝 위로 올라가는데」).
    펼친 도크에 옛 옆 패널의 위 여백 8px가 남아 있고 로고가 30px라 접으면 위로 튀었다 */
 .dock-top .logo { width: 32px; height: 32px; margin: 0 2px 0 0; }
