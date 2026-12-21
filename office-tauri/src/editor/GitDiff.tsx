@@ -26,6 +26,8 @@ type Props = {
   /** 커밋을 보는 중이면 그 커밋 (첫 부모와 비교), 없으면 커밋 안 한 변경 (HEAD와 비교) */
   sha: string | null;
   appDark: boolean;
+  /** 이 깃 그래프 탭이 보이는 중 (다른 탭을 보는 동안에는 키를 듣지 않는다) */
+  active: boolean;
   onClose: () => void;
   /** 편집기 탭으로 열기 (전처럼) */
   onOpen: () => void;
@@ -37,6 +39,9 @@ type Props = {
 };
 
 type Texts = { before: string | null; after: string | null };
+
+/** 떠 있으면 Esc가 그쪽 것인 것: 메뉴, 창, 되돌리기 · 같은 이름 물음 */
+const ASKING = '[role="menu"], [role="dialog"], .gg-undo-ask, .files .confirm';
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -73,6 +78,7 @@ async function readTexts(root: string, file: Changed, sha: string | null): Promi
 
 export default function GitDiff(props: Props) {
   const { root, file, sha, appDark } = props;
+  const box = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [texts, setTexts] = useState<Texts | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -201,6 +207,27 @@ export default function GitDiff(props: Props) {
     });
   };
 
+  // Esc = 닫기, ⌥↑↓ = 바뀐 곳 사이. 비교 칸이 보이는 동안은 포커스가 칸 밖(body)에 있어도 듣는다: WebKit은 단추(파일 줄)를 눌러도
+  // 포커스를 주지 않고 CodeMirror는 글을 눌러도 포커스가 오지 않게 막아서, 칸에서만 듣던 때는 머리의 단추를 누르기 전까지 키가 안 먹었다
+  // (2026-12-21 「닫기가 esc인데 닫기가 안되던데」). 깃 그래프 밖의 입력칸(찾기 …)에 있거나 메뉴 · 물음이 떠 있으면 그쪽 키다.
+  useEffect(() => {
+    if (!props.active) return;
+    const key = (e: KeyboardEvent) => {
+      const at = e.target as Element;
+      if (at !== document.body && !box.current?.closest(".gg")?.contains(at)) return;
+      if ([...document.querySelectorAll(ASKING)].some((q) => !q.closest(".gg-wrap.off"))) return;
+      if (e.key === "Escape") props.onClose();
+      else if (hit(e, "diffNext")) go(1);
+      else if (hit(e, "diffPrev")) go(-1);
+      else return;
+      e.preventDefault();
+      // 커밋 목록까지 가면 같은 Esc가 고른 커밋도 푼다
+      e.stopPropagation();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, [props.active]);
+
   /** 고른 줄(지금 파일 쪽)을 `경로:줄` + 인용으로. 고른 게 없으면 지금 바뀐 곳(↑↓로 간 곳) (2026-12-15 페르소나 평가:
    *  「검토하다 고칠 곳을 에이전트에게 다시 말하려면 경로를 손으로 쳐야 한다」) */
   const ask = () => {
@@ -257,18 +284,7 @@ export default function GitDiff(props: Props) {
             : "HEAD ↔ 지금 파일";
 
   return (
-    <section
-      className="gd"
-      aria-label={`${file.path} 비교`}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") props.onClose();
-        else if (hit(e.nativeEvent, "diffNext")) go(1);
-        else if (hit(e.nativeEvent, "diffPrev")) go(-1);
-        else return;
-        e.preventDefault();
-      }}
-    >
+    <section className="gd" aria-label={`${file.path} 비교`} ref={box}>
       <header className="gd-head">
         <span className={`st st-${st}`}>{st}</span>
         <FileTypeIcon path={file.path} />

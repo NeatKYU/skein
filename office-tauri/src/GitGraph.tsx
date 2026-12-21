@@ -648,6 +648,7 @@ export default function GitGraph(props: Props) {
                   file={diff.file}
                   sha={diff.sha}
                   appDark={props.appDark}
+                  active={props.active}
                   onClose={() => setDiff(null)}
                   pairPct={pairPct}
                   onPairPct={setPairPct}
