@@ -120,18 +120,19 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 폰 앱으로 맥의 에이전트를 어디서나 봐요. 처음 한 번 맥 화면의 QR을 찍으면 끝이에요.
 같은 Wi-Fi면 맥에 바로 붙고, 밖에서는 중계 서버를 거쳐요. 어느 길이든 맥과 폰 사이를 끝까지 암호화해서 중계 서버도 내용을 못 읽어요.
 
-대화는 맥과 같은 말풍선으로 읽고, 글과 사진을 보내고, 허락 카드의 단추로 바로 답해요. 회의 중에도 「허락」 한 번이면 에이전트는 다시 달려요.
+목록도 대화도 메신저 그대로예요. 누가 달리고 있고, 누가 끝냈고, 누가 무엇을 허락해 달라는지 한 줄씩 보여요.
+글과 사진을 보내고, Claude가 묻는 말에 답하고, 회의 중에도 「허락」 한 번이면 에이전트는 다시 달려요. 어두운 화면과 밝은 화면 가운데 고를 수도 있어요.
 
 <table>
   <tr>
-    <td width="33%"><img src="assets/skein/phone-list.webp" alt="폰 앱 목록: 프로젝트별 에이전트와 상태 링, 맨 위에 허락을 기다리는 에이전트 안내"></td>
-    <td width="33%"><img src="assets/skein/phone-chat.webp" alt="폰 앱 대화: Claude의 답 말풍선과 작업 과정 한 줄, 일하는 중 말풍선, 아래 사진 · 멈추기 · 보내기"></td>
-    <td width="33%"><img src="assets/skein/phone-ask.webp" alt="폰 앱 허락 카드: Bash · npm run build와 허락 · 이 명령은 다시 묻지 않기 · 거절 단추"></td>
+    <td width="33%"><img src="assets/skein/phone-list.webp" alt="폰 앱 목록: 메신저처럼 에이전트마다 상태 링과 이름, 지금 하는 일이나 마지막 답 한 줄"></td>
+    <td width="33%"><img src="assets/skein/phone-chat.webp" alt="폰 앱 대화: 오른쪽에 내 말, 왼쪽에 Claude의 답 말풍선, 맨 아래에 지금 돌리는 명령과 입력칸"></td>
+    <td width="33%"><img src="assets/skein/phone-ask.webp" alt="폰 앱 허락 칸: 이 명령을 실행해도 될까요? npm run build, 허락 · 이 명령은 다시 묻지 않기 · 거절 단추"></td>
   </tr>
   <tr>
-    <td align="center"><sub>목록 · 상태 링</sub></td>
-    <td align="center"><sub>대화 보기</sub></td>
-    <td align="center"><sub>허락 카드</sub></td>
+    <td align="center"><sub>메신저 같은 목록</sub></td>
+    <td align="center"><sub>말풍선 대화</sub></td>
+    <td align="center"><sub>한 번에 허락</sub></td>
   </tr>
 </table>
 

@@ -28,7 +28,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
 앱 이름은 Skein이다 (2026-12-08 ggl office에서 바꿈: 번들 식별자 `com.neatkyu.skein`, 실행 파일 `skein`, 아이콘은 그대로).
 예전 식별자(`com.neatkyu.ggl.office`)의 웹뷰 저장소와 퇴근 명부는 2026-12-08에 새 자리로 옮겼다 (옮기던 코드는 2026-12-10에 뺐다).
 저장 키(localStorage `ggl.*`), 환경 변수(`GGL_*`), 폴더 이름(`office-tauri`)은 예전 이름 그대로 둔다.
-저장소 폴더는 2026-12-10에 `~/gitgraph-lite`에서 `~/skein`으로 바꿨다 (GitHub 저장소는 그 뒤 `NeatKYU/skein`으로 이름이 바뀌었다: 2026-12-17 푸시 때 GitHub가 알려 줬고, 예전 주소 `NeatKYU/ggl`로 받고 올려도 GitHub가 넘겨준다. 이 맥의 origin은 아직 예전 주소). 예전 경로는 그 전 대화 기록·Codex 기록·키퍼 기록에 남아 있다.
+저장소 폴더는 2026-12-10에 `~/gitgraph-lite`에서 `~/skein`으로 바꿨다 (GitHub 저장소는 그 뒤 `NeatKYU/skein`으로 이름이 바뀌었다: 2026-12-17 푸시 때 GitHub가 알려 줬고, 예전 주소 `NeatKYU/ggl`로 받고 올려도 GitHub가 넘겨준다. 이 맥의 origin도 2026-12-21에 새 주소로 바꿨다). 예전 경로는 그 전 대화 기록·Codex 기록·키퍼 기록에 남아 있다.
 
 ### 용어 (2026-12-10 정함)
 
@@ -160,8 +160,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   README 화면(`assets/skein/*.webp`, 밝게·어둡게 한 쌍씩 `<picture>`로): 이 가짜 데이터 미리보기를 헤드리스 Chrome(CDP `Page.captureScreenshot`,
   1440×900 @2x, WebP 88, 배율을 먼저 맞춘 뒤 주소를 연다: 대화창 xterm이 배율이 바뀌면 글자가 커진다)으로 찍었다. 대표 화면 `?pick=w1:p1&chat=1&theme=light|dark`, 채팅 허락 카드 `?pick=w3:pP&chat=1`, 시작 화면 (주소 값 없이, 탭 없음), 옵시디언 노트 `?root=/r&edit=notes/옵시디언.md&md=split`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`.
   상태 링이 빛나는 장면은 `motion=always`로 열고 `document.getAnimations()`를 모두 멈춰 `currentTime = 800`에 둔 뒤 찍는다 (맥박이 가장 밝을 때).
-  폰 화면(`phone-*.webp`, 폰 앱은 늘 어두운 테마라 한 장씩)은 시뮬레이터에서 가짜 맥 답으로 찍은 1206×2622 PNG를 603px 폭 WebP로 줄였다
-  (2026-12-17, 찍는 도구는 저장소에 넣지 않았다). 2026-12-17 README를 홍보 글로 다시 쓰며 편집기 화면(`editor-*.webp`)은 노트 화면으로 바꿨다.
+  폰 화면(`phone-*.webp`, 폰 앱은 처음에 어두운 테마라 어둡게 한 장씩)은 시뮬레이터에서 가짜 맥 답으로 찍은 1206×2622 PNG를 603px 폭 WebP로 줄였다
+  (2026-12-21 새 모양으로 다시 찍음: 목록 · 대화 · 허락 칸, 찍는 도구는 저장소에 넣지 않았다). 2026-12-17 README를 홍보 글로 다시 쓰며 편집기 화면(`editor-*.webp`)은 노트 화면으로 바꿨다.
   가짜 이름(freezz-*, Sun-Onboarding)은 `mock.ts`에 이미 공개된 것만 나온다.
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/Skein.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
