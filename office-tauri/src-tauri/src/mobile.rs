@@ -81,11 +81,10 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// 운영체제 난수. 못 읽으면 멈춘다 (예전에는 0으로 채운 채 넘어가서 등록 코드가 000…이 될 수 있었다)
 fn random(n: usize) -> Vec<u8> {
     let mut b = vec![0u8; n];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        let _ = f.read_exact(&mut b);
-    }
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).expect("운영체제 난수(/dev/urandom)를 읽지 못했어요");
     b
 }
 
