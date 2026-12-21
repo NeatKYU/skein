@@ -1,273 +1,254 @@
-// 에이전트 목록: 맥 Skein처럼 프로젝트 폴더별로, 그 아래 터미널. 누르면 그 자리 화면 (agent_page.dart).
-// 줄 = 회사 아이콘 + 상태 링 + 이름 한 줄 (2026-12-17 폰 점검 MF1 · MD1: 상태는 글자 없이 링 색 · 점으로만, 맥 목록과 같은 말).
+// 목록 (2026-12-21 새 모양, 시안 1-1): 메신저처럼 자리마다 한 줄 = 얼굴(회사 아이콘 + 상태 링) · 이름 · 프로젝트 · 지금 하는 일이나 마지막 말
+// 한 줄. 맥 Skein처럼 프로젝트끼리 모여 있고(이름은 바뀌는 줄에만), 셸은 맨 아래. 상태는 글자 없이 링과 점으로만.
+// 일하거나 허락을 기다리는 에이전트의 둘째 줄은 이 화면이 보이는 동안만 2초마다 새로 묻는다 (`Link.readLines`).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'agent_page.dart';
+import 'draft.dart';
+import 'icons.dart';
 import 'link.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 
-class AgentsPage extends StatelessWidget {
+class AgentsPage extends StatefulWidget {
   const AgentsPage({super.key, required this.link, required this.onForget});
   final Link link;
   final Future<void> Function() onForget;
 
-  Future<void> _forget(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: C.surface,
-        title: const Text('이 맥을 지울까요?'),
-        content: Text('맥(${link.mac.name})과의 연결을 이 폰에서 지워요. 다시 쓰려면 QR을 새로 찍어야 해요.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('그대로 두기')),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('지우기', style: TextStyle(color: C.ask)),
-          ),
-        ],
-      ),
+  @override
+  State<AgentsPage> createState() => _AgentsPageState();
+}
+
+class _AgentsPageState extends State<AgentsPage> {
+  Timer? _lines;
+  bool _front = true, _top = true;
+  late final AppLifecycleListener _life;
+
+  Link get link => widget.link;
+
+  @override
+  void initState() {
+    super.initState();
+    link.addListener(_changed);
+    _life = AppLifecycleListener(
+      onHide: () {
+        _front = false;
+        _follow();
+      },
+      onShow: () {
+        _front = true;
+        _follow();
+      },
     );
-    if (ok == true) await onForget();
   }
 
-  void _open(BuildContext context, String id) => Navigator.of(context).push(
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _top = ModalRoute.isCurrentOf(context) ?? true;
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(AgentsPage old) {
+    super.didUpdateWidget(old);
+    if (old.link == link) return;
+    old.link.removeListener(_changed);
+    link.addListener(_changed);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    _lines?.cancel();
+    _life.dispose();
+    link.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (link.state == LinkState.online && link.listed) Draft.prune(link);
+    _follow();
+  }
+
+  void _follow() {
+    final want =
+        _front &&
+        _top &&
+        link.state == LinkState.online &&
+        link.can.contains('lines') &&
+        link.panes.any((p) => p.status == 'working' || p.status == 'blocked');
+    if (want == (_lines != null)) return;
+    if (want) {
+      _lines = Timer.periodic(const Duration(seconds: 2), (_) => link.readLines());
+      link.readLines();
+    } else {
+      _lines?.cancel();
+      _lines = null;
+    }
+  }
+
+  void _open(String id) => Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => AgentPage(link: link, id: id),
     ),
   );
 
+  void _settings() => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => SettingsPage(link: link, onForget: widget.onForget),
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: link,
-      builder: (context, _) {
-        final agents = link.panes.where((p) => p.agent).toList();
-        final shells = link.panes.where((p) => !p.agent).toList();
-        final folders = <String>[];
-        for (final p in agents) {
-          if (!folders.contains(p.folder)) folders.add(p.folder);
-        }
-        final online = link.state == LinkState.online;
-        final waiting = agents.where((p) => p.status == 'blocked').toList();
-        return Scaffold(
-          appBar: AppBar(
-            titleSpacing: 20,
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('에이전트', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                _LinkLine(link: link),
-              ],
-            ),
-            actions: [
-              PopupMenuButton<String>(
-                color: C.surface,
-                onSelected: (_) => _forget(context),
-                itemBuilder: (_) => [const PopupMenuItem(value: 'forget', child: Text('이 맥 지우기'))],
-              ),
-            ],
-          ),
-          body: RefreshIndicator(
-            onRefresh: () async => link.wake(),
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 40),
-              children: [
-                if (link.state == LinkState.failed && link.error != null)
-                  _Notice(text: link.error!, action: '다시 연결', onTap: () => link.start()),
-                // 맥에서 목록을 받기 전 (MF4)
-                if (!link.listed && link.state != LinkState.failed)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 120),
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: C.muted),
-                        ),
-                        SizedBox(height: 14),
-                        Text('맥의 에이전트를 불러오는 중이에요', style: TextStyle(color: C.muted)),
-                      ],
-                    ),
-                  ),
-                // 끊긴 동안은 맥이 마지막으로 알려 준 목록이라 옅게 (MD6). 기다림 안내도 지금 것이 아니라 뺀다
-                if (online && waiting.isNotEmpty)
-                  _Waiting(count: waiting.length, onTap: () => _open(context, waiting.first.id)),
-                if (online && link.listed && link.panes.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text('맥에 떠 있는 에이전트가 없어요', style: TextStyle(color: C.muted)),
-                  ),
-                AnimatedOpacity(
-                  opacity: online ? 1 : .45,
-                  duration: const Duration(milliseconds: 200),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: link,
+    builder: (context, _) {
+      final online = link.state == LinkState.online;
+      final panes = link.panes;
+      return Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _Head(link: link, onWaiting: _open, onSettings: _settings),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () async => link.wake(),
+                  color: C.brand,
+                  backgroundColor: C.surface,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(8, 8, 8, 24 + MediaQuery.paddingOf(context).bottom),
                     children: [
-                      for (final f in folders) ...[
-                        _Header(f),
-                        for (final p in agents.where((p) => p.folder == f))
-                          _PaneRow(pane: p, onTap: () => _open(context, p.id)),
-                      ],
-                      if (shells.isNotEmpty) ...[
-                        const _Header('터미널'),
-                        for (final p in shells) _PaneRow(pane: p, onTap: () => _open(context, p.id)),
-                      ],
+                      if (link.state == LinkState.failed && link.error != null)
+                        _Notice(link.error!, onTap: () => link.start()),
+                      // 맥에서 목록을 받기 전
+                      if (!link.listed && link.state != LinkState.failed)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 140),
+                          child: Center(child: Spin(size: 22, color: C.muted)),
+                        ),
+                      if (online && link.listed && panes.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 140),
+                          child: Text(
+                            '맥에 떠 있는 에이전트가 없어요',
+                            textAlign: TextAlign.center,
+                            style: type(15, color: C.muted),
+                          ),
+                        ),
+                      // 끊긴 동안은 맥이 마지막으로 알려 준 목록이라 옅게
+                      AnimatedOpacity(
+                        opacity: online ? 1 : .45,
+                        duration: const Duration(milliseconds: 200),
+                        child: Column(
+                          spacing: 2,
+                          children: [
+                            for (final (i, p) in panes.indexed)
+                              _Row(
+                                key: ValueKey(p.id),
+                                pane: p,
+                                line: link.line(p),
+                                folder: p.agent && (i == 0 || panes[i - 1].folder != p.folder) ? p.folder : null,
+                                onTap: () => _open(p.id),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
 }
 
-class _LinkLine extends StatelessWidget {
-  const _LinkLine({required this.link});
+/// 머리: 로고 · 맥 이름 · 연결 점 · 허락을 기다리는 수 · 설정
+class _Head extends StatelessWidget {
+  const _Head({required this.link, required this.onWaiting, required this.onSettings});
   final Link link;
+  final void Function(String id) onWaiting;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
-    // 연결하는 중은 회색 (노랑은 일하는 중과 같아서, MD6)
-    final (color, text) = switch (link.state) {
-      LinkState.online => (C.done, link.relayed ? '${link.mac.name} · 중계로 연결됨' : link.mac.name),
-      LinkState.connecting => (C.idle, '${link.mac.name}에 연결하는 중…'),
-      _ => (C.idle, '${link.mac.name} · 연결 안 됨'),
-    };
-    return Row(
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            text,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13, color: C.muted),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
+    final online = link.state == LinkState.online;
+    final waiting = online ? link.panes.where((p) => p.agent && p.status == 'blocked').toList() : const <Pane>[];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.muted),
-      ),
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.text, this.action, this.onTap});
-  final String text;
-  final String? action;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: C.line),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(text, style: const TextStyle(color: C.text2, height: 1.4)),
-          ),
-          if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-        ],
-      ),
-    );
-  }
-}
-
-/// 허락을 기다리는 에이전트가 있다: 누르면 첫 에이전트로 (MD2)
-class _Waiting extends StatelessWidget {
-  const _Waiting({required this.count, required this.onTap});
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Material(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: C.line),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('허락을 기다리는 에이전트가 $count개 있어요', style: const TextStyle(color: C.ask, fontSize: 15)),
-                ),
-                const Icon(Icons.chevron_right, color: C.ask),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PaneRow extends StatelessWidget {
-  const _PaneRow({required this.pane, required this.onTap});
-  final Pane pane;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strong = pane.agent && (pane.status == 'blocked' || pane.status == 'done');
-    return InkWell(
-      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
       child: SizedBox(
-        height: 54,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+        height: 52,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.25,
           child: Row(
             children: [
-              pane.agent ? Face(kind: pane.kind, status: pane.status) : const ShellMark(),
-              const SizedBox(width: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(brand('logo'), width: 30, height: 30, filterQuality: FilterQuality.medium),
+              ),
+              const SizedBox(width: 11),
               Expanded(
-                child: Text(
-                  pane.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: pane.agent ? C.text : C.text2,
-                    fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        link.mac.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(18, weight: FontWeight.w600, track: -.02),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // 연결하는 중은 회색 (노랑은 일하는 중과 같다)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(color: online ? C.done : C.idle, shape: BoxShape.circle),
+                    ),
+                    if (!online) ...[
+                      const SizedBox(width: 8),
+                      Text(link.state == LinkState.connecting ? '연결하는 중…' : '연결 안 됨', style: type(13, color: C.muted)),
+                    ],
+                  ],
+                ),
+              ),
+              if (waiting.isNotEmpty)
+                Press(
+                  onTap: () => onWaiting(waiting.first.id),
+                  label: '허락을 기다리는 에이전트 ${waiting.length}개',
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 28),
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(color: C.askSoft, borderRadius: BorderRadius.circular(14)),
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(
+                            '${waiting.length}',
+                            style: type(14, color: C.ask, weight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
+                ),
+              Press(
+                onTap: onSettings,
+                label: '설정',
+                child: SizedBox.square(
+                  dimension: 44,
+                  child: Center(child: SkIcon(Ic.gear, color: C.text2)),
                 ),
               ),
             ],
@@ -276,4 +257,131 @@ class _PaneRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 자리 한 줄
+class _Row extends StatelessWidget {
+  const _Row({super.key, required this.pane, required this.line, required this.folder, required this.onTap});
+  final Pane pane;
+  final Line? line;
+
+  /// 윗줄과 다른 프로젝트일 때만
+  final String? folder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pane;
+    final blocked = p.agent && p.status == 'blocked';
+    final fresh = blocked || (p.agent && p.status == 'done');
+    final color = switch (p.status) {
+      'blocked' => C.ask,
+      'done' => C.text,
+      'working' => C.text2,
+      _ => C.muted,
+    };
+    final l = p.agent ? line : null;
+    return Material(
+      color: blocked ? C.askRow : Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: C.surface,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              Face(kind: p.agent ? p.kind : 'shell', status: p.status, behind: p.bg > 0, on: blocked ? C.askRow : C.bg),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(
+                              16.5,
+                              color: p.agent ? C.text : C.text2,
+                              weight: fresh ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (folder != null && folder!.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .38),
+                            // 글자를 키우면 이름이 먼저 읽히게 프로젝트는 조금만 커진다
+                            child: MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.1,
+                              child: Text(
+                                folder!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: type(12.5, color: C.muted),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (l != null && l.text.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        l.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: l.mono ? mono(13, color: color, height: 1.35) : type(14.5, color: color, height: 1.35),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 맥에 못 붙은 까닭 + 다시 연결
+class _Notice extends StatelessWidget {
+  const _Notice(this.text, {required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+    padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+    decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(20)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Words(text, style: type(14.5, color: C.text2, height: 1.5)),
+        Press(
+          onTap: onTap,
+          child: Container(
+            height: 46,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '다시 연결',
+              style: type(15, color: C.brandInk, weight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

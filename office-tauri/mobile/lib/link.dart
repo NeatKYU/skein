@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
+import 'ask.dart';
 import 'chat.dart';
 import 'noise.dart';
 
@@ -109,6 +110,9 @@ Future<String> pairToken(String code) async {
   return hex(h.bytes);
 }
 
+/// 한 줄로 줄인 말이나 하는 일. 명령 · 파일 이름은 고정폭으로 그린다 (맥 `chat.rs`의 Last)
+typedef Line = ({String text, bool mono});
+
 /// 키퍼의 자리 하나 (에이전트나 터미널)
 class Pane {
   Pane.fromJson(Map<String, dynamic> j)
@@ -118,14 +122,31 @@ class Pane {
       folder = j['folder'] as String? ?? '',
       status = j['status'] as String? ?? 'unknown',
       agent = j['agent'] as bool? ?? false,
-      program = j['program'] as String?;
+      program = j['program'] as String?,
+      bg = (j['bg'] as num?)?.toInt() ?? 0,
+      last = j['last'] is String ? (text: j['last'] as String, mono: j['mono'] as bool? ?? false) : null;
 
   final String id, kind, name, folder, status;
   final bool agent;
   final String? program;
 
+  /// 뒤에서 도는 일의 수 (뒤로 돌린 명령 · Monitor)
+  final int bg;
+
+  /// 목록의 둘째 줄: 허락할 명령 · 지금 하는 일 · 마지막 답 (2026-12-21 전의 맥은 안 보낸다)
+  final Line? last;
+
   /// 대화 기록을 말풍선으로 읽을 수 있는 에이전트 (맥 채팅 보기와 같다: Claude · Codex)
   bool get chatty => agent && (kind == 'claude' || kind == 'codex');
+}
+
+/// 목록에 보이는 차례: 에이전트는 프로젝트 폴더끼리 모으고, 터미널은 맨 뒤
+List<Pane> inOrder(Iterable<Pane> panes) {
+  final folders = <String, List<Pane>>{};
+  for (final p in panes.where((p) => p.agent)) {
+    (folders[p.folder] ??= []).add(p);
+  }
+  return [...folders.values.expand((l) => l), ...panes.where((p) => !p.agent)];
 }
 
 /// 맥이 거절했거나 답하지 않았다 (화면에 그 말을 보인다)
@@ -163,8 +184,13 @@ class Link extends ChangeNotifier {
   /// 지금 등록 중이면 QR의 코드 (중계 서버에 등록 토큰으로 낸다)
   String? _code;
 
-  /// 이 맥의 브리지가 아는 것 (악수 답의 `can`: chat · choices · put, 2026-12-17). 예전 맥은 비어 있어서 예전 화면만 쓴다
+  /// 이 맥의 브리지가 아는 것 (악수 답의 `can`: chat · choices · put, 2026-12-21부터 lines · seen). 예전 맥은 비어 있어서
+  /// 터미널만 쓴다
   Set<String> can = const {};
+
+  /// 목록이 보이는 동안 따로 물은 둘째 줄 (`readLines`): 일하거나 허락을 기다리는 에이전트만. 목록을 새로 받으면 비운다
+  Map<String, Line> _lines = const {};
+  bool _liningUp = false;
 
   /// 맥에서 목록을 한 번이라도 받았다 (받기 전에는 「불러오는 중」, 받았는데 비면 「에이전트가 없어요」)
   bool listed = false;
@@ -172,6 +198,7 @@ class Link extends ChangeNotifier {
   /// 지금 붙은 자리 (끊겼다 다시 붙으면 이 자리에 다시 붙는다)
   String? attached;
   int _rows = 40, _cols = 50;
+  bool _dark = true;
 
   final _output = StreamController<Uint8List>.broadcast();
   final _events = StreamController<Map<String, dynamic>>.broadcast();
@@ -203,6 +230,9 @@ class Link extends ChangeNotifier {
   _RelayMiss? _relayMiss;
 
   Pane? pane(String id) => panes.where((p) => p.id == id).firstOrNull;
+
+  /// 목록에서 이 자리 이름 아래에 보일 줄
+  Line? line(Pane p) => _lines[p.id] ?? p.last;
 
   /// 붙는다. `code`가 있으면 처음 등록. 실패하면 이유 (맥이 거절했거나 찾지 못했거나).
   /// 등록은 한 번만 해 보고(실패하면 화면에 이유를 보이고 다시 찍게), 등록된 맥은 끊기면 저절로 다시 붙는다.
@@ -416,7 +446,7 @@ class Link extends ChangeNotifier {
       }
     });
     notifyListeners();
-    if (attached != null) attach(attached!, _rows, _cols);
+    if (attached != null) attach(attached!, _rows, _cols, dark: _dark);
     return null;
   }
 
@@ -537,7 +567,8 @@ class Link extends ChangeNotifier {
     }
     switch (m['t']) {
       case 'panes':
-        panes = (m['panes'] as List).map((p) => Pane.fromJson(p as Map<String, dynamic>)).toList();
+        panes = inOrder((m['panes'] as List).map((p) => Pane.fromJson(p as Map<String, dynamic>)));
+        _lines = const {};
         listed = true;
         notifyListeners();
       case 'attached' || 'ended' || 'error':
@@ -556,11 +587,12 @@ class Link extends ChangeNotifier {
     });
   }
 
-  void attach(String id, int rows, int cols) {
+  void attach(String id, int rows, int cols, {bool dark = true}) {
     attached = id;
     _rows = rows;
     _cols = cols;
-    _json({'op': 'attach', 'id': id, 'rows': rows, 'cols': cols, 'dark': true});
+    _dark = dark;
+    _json({'op': 'attach', 'id': id, 'rows': rows, 'cols': cols, 'dark': dark});
   }
 
   void detach() {
@@ -623,19 +655,42 @@ class Link extends ChangeNotifier {
   /// 하던 일 멈추기 (Esc)
   Future<void> interrupt(String id) => ask({'op': 'stop', 'id': id});
 
-  /// 허락 · 고르기 창의 보기와 기다리는 도구
-  Future<(List<Choice>, ChatTool?)> choices(String id) async {
-    final r = await ask({'op': 'choices', 'id': id});
-    final list = (r['choices'] as List? ?? const []).map((c) => Choice.fromJson(c as Map<String, dynamic>)).toList();
-    final tool = r['tool'] is Map<String, dynamic> ? ChatTool.fromJson(r['tool'] as Map<String, dynamic>) : null;
-    return (list, tool);
-  }
+  /// 허락 · 고르는 창이 묻는 것과 보기
+  Future<Asking> choices(String id) async => Asking.fromJson(await ask({'op': 'choices', 'id': id}));
 
-  /// 보기 하나를 고른다 (화면이 바뀌었으면 맥이 거절한다)
-  Future<void> pick(String id, Choice c) => ask({'op': 'pick', 'id': id, 'n': c.n, 'text': c.text});
+  /// 보기 하나를 고른다 (화면이 바뀌었으면 맥이 거절한다). 글을 직접 쓰는 보기(`Asking.free`)면 `say`에 그 글
+  Future<void> pick(String id, Choice c, {String? say}) =>
+      ask({'op': 'pick', 'id': id, 'n': c.n, 'text': c.text, 'say': ?say});
 
   /// 거절 (Esc)
   Future<void> refuse(String id) => ask({'op': 'refuse', 'id': id});
+
+  /// 폰에서 봤다: 안 읽음 → 쉬는 중
+  Future<void> seen(String id) => ask({'op': 'seen', 'id': id});
+
+  /// 일하거나 허락을 기다리는 에이전트의 둘째 줄을 새로 읽는다 (목록이 보이는 동안 `AgentsPage`가 부른다)
+  Future<void> readLines() async {
+    if (_liningUp || state != LinkState.online || !can.contains('lines')) return;
+    _liningUp = true;
+    try {
+      final from = panes;
+      final r = await ask({'op': 'lines'});
+      final got = r['lines'] as Map<String, dynamic>? ?? const {};
+      final next = {
+        for (final e in got.entries)
+          if (e.value case {'text': final String text}) e.key: (text: text, mono: e.value['mono'] as bool? ?? false),
+      };
+      // 묻는 사이에 목록을 새로 받았으면 그쪽이 새것이다
+      if (identical(from, panes) && !mapEquals(next, _lines)) {
+        _lines = next;
+        notifyListeners();
+      }
+    } on LinkError {
+      // 끊겼으면 다시 붙은 뒤 다음 차례에
+    } finally {
+      _liningUp = false;
+    }
+  }
 
   /// 사진 하나를 맥에 보낸다 (45KB 조각, 답을 기다리지 않고 넷까지 먼저 보낸다). 맥에 둔 파일 경로
   Future<String> put(String name, Uint8List bytes, {void Function(double done)? progress}) async {

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skein_mobile/agent_page.dart';
+import 'package:skein_mobile/term.dart';
 
 void main() {
   test('D2Coding에 없는 Claude 기호를 한 칸짜리 글자로 바꾼다', () {

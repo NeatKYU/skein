@@ -37,61 +37,67 @@ class _PairPageState extends State<PairPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 앱 아이콘 + 글자 로고 (맥 설정 맨 위와 같은 것, MD5)
-              Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.asset('assets/brand/logo.png', width: 48, height: 48),
-                  ),
-                  const SizedBox(width: 12),
-                  Image.asset('assets/brand/wordmark.png', height: 30, semanticLabel: 'Skein'),
-                ],
+        // 가로로 눕히거나 글씨가 커서 자리가 모자라면 민다
+        child: CustomScrollView(
+          primary: false,
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 앱 아이콘 + 글자 로고 (맥 설정 맨 위와 같은 것, MD5)
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.asset(brand('logo'), width: 48, height: 48),
+                        ),
+                        const SizedBox(width: 12),
+                        Image.asset(brand('wordmark'), height: 30, semanticLabel: 'Skein'),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Text('맥의 에이전트를 폰에서 보고, 글을 보내고, 허락해요.', style: TextStyle(fontSize: 16, color: C.text2, height: 1.4)),
+                    const SizedBox(height: 32),
+                    const _Step(n: '1', text: '맥과 폰을 같은 Wi-Fi에 연결해요'),
+                    const _Step(n: '2', text: '맥의 Skein에서 설정 › 폰 연결 › QR 띄우기를 눌러요'),
+                    const _Step(n: '3', text: '아래 단추를 눌러 맥 화면의 QR을 찍어요'),
+                    if (widget.hint != null && widget.error == null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(12)),
+                        child: Words(widget.hint!, style: type(14, color: C.text2, height: 1.45)),
+                      ),
+                    if (widget.error != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: C.askSoft, borderRadius: BorderRadius.circular(12)),
+                        child: Words(widget.error!, style: type(14, color: C.ask, height: 1.45)),
+                      ),
+                    const Spacer(),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: widget.busy ? null : scan,
+                        icon: widget.busy
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.qr_code_scanner),
+                        label: Text(widget.busy ? '맥에 연결하는 중…' : 'QR 찍기', style: const TextStyle(fontSize: 16)),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 18),
-              const Text('맥의 에이전트를 폰에서 보고, 글을 보내고, 허락해요.', style: TextStyle(fontSize: 16, color: C.text2, height: 1.4)),
-              const SizedBox(height: 32),
-              const _Step(n: '1', text: '맥과 폰을 같은 Wi-Fi에 연결해요'),
-              const _Step(n: '2', text: '맥의 Skein에서 설정 › 폰 연결 › QR 띄우기를 눌러요'),
-              const _Step(n: '3', text: '아래 단추를 눌러 맥 화면의 QR을 찍어요'),
-              if (widget.hint != null && widget.error == null)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(top: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(12)),
-                  child: Text(widget.hint!, style: const TextStyle(color: C.text2, height: 1.45)),
-                ),
-              if (widget.error != null)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(top: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: C.ask.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(widget.error!, style: const TextStyle(color: C.ask, height: 1.45)),
-                ),
-              const Spacer(),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: FilledButton.icon(
-                  onPressed: widget.busy ? null : scan,
-                  icon: widget.busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.qr_code_scanner),
-                  label: Text(widget.busy ? '맥에 연결하는 중…' : 'QR 찍기', style: const TextStyle(fontSize: 16)),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -112,10 +118,10 @@ class _Step extends StatelessWidget {
         children: [
           SizedBox(
             width: 22,
-            child: Text(n, style: const TextStyle(color: C.muted, fontSize: 15, height: 1.4)),
+            child: Text(n, style: TextStyle(color: C.muted, fontSize: 15, height: 1.4)),
           ),
           Expanded(
-            child: Text(text, style: const TextStyle(color: C.text, fontSize: 15, height: 1.4)),
+            child: Text(text, style: TextStyle(color: C.text, fontSize: 15, height: 1.4)),
           ),
         ],
       ),

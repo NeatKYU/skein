@@ -70,14 +70,18 @@ void main() {
         link.detach();
 
         // 2026-12-17 폰 점검: 붙지 않고 묻는 말 (맥이 악수 답 `can`으로 알린다)
-        expect(link.can, containsAll(['chat', 'choices', 'put']));
+        expect(link.can, containsAll(['chat', 'choices', 'put', 'lines', 'seen']));
         // 셸 자리라 대화 기록 · 허락 창이 없고, 에이전트에게 보내기는 거절한다
         expect((await link.chat(shell.id, have: 0, epoch: 0)).found, isFalse);
         expect((await link.older(shell.id, 100)).items, isEmpty);
-        final (choices, tool) = await link.choices(shell.id);
-        expect(choices, isEmpty);
-        expect(tool, isNull);
+        final ask = await link.choices(shell.id);
+        expect(ask.choices, isEmpty);
+        expect(ask.text, isEmpty);
         await expectLater(link.say(shell.id, 'hi'), throwsA(isA<LinkError>()));
+        // 2026-12-21 새 모양: 목록의 둘째 줄(셸에는 없다) · 봤다고 알리기
+        expect(link.line(shell), isNull);
+        expect((await link.ask({'op': 'lines'}))['lines'], isEmpty);
+        await link.seen(shell.id);
         await link.interrupt(shell.id);
         // 사진: 메시지 하나(64KB)보다 크면 조각으로 보내고, 맥은 받은 사진 폴더에 같은 바이트로 모은다
         final photo = Uint8List.fromList(List.generate(150000, (i) => i % 251));

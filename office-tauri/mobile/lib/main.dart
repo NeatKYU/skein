@@ -14,8 +14,9 @@ import 'pair_page.dart';
 import 'store.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await loadLook();
   runApp(const SkeinApp());
 }
 
@@ -134,22 +135,17 @@ class _SkeinAppState extends State<SkeinApp> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Skein',
-      debugShowCheckedModeBanner: false,
-      theme: skeinTheme(),
-      home: ListenableBuilder(
-        listenable: model,
-        builder: (context, _) {
-          if (!model.loaded) return const Scaffold();
-          final link = model.link;
-          if (model.mac == null || link == null || model.pairing) {
-            return PairPage(busy: model.pairing, error: model.pairError, hint: model.pairHint, onText: model.pairText);
-          }
-          return AgentsPage(link: link, onForget: model.forget);
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SkeinFrame(
+    home: ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        if (!model.loaded) return const Scaffold();
+        final link = model.link;
+        if (model.mac == null || link == null || model.pairing) {
+          return PairPage(busy: model.pairing, error: model.pairError, hint: model.pairHint, onText: model.pairText);
+        }
+        return AgentsPage(link: link, onForget: model.forget);
+      },
+    ),
+  );
 }

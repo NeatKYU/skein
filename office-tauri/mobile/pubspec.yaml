@@ -25,7 +25,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # 회사 아이콘(Claude · Codex, 맥 Skein의 brandIcons.tsx를 96px로 찍은 것), 앱 아이콘(9-2 밤, 144px), 글자 로고(wordmark-dark.svg를 296px로)
+  # 회사 아이콘(Claude · Codex, 맥 Skein의 brandIcons.tsx를 96px로 찍은 것), 앱 아이콘(144px) · 글자 로고(296px): 어둡게는
+  # logo-dark.svg · wordmark-dark.svg, 밝게(-light)는 logo.svg · wordmark.svg를 바탕 없이 찍은 것
   assets:
     - assets/brand/
   # 터미널 글꼴: 한글이 영문의 딱 두 배 폭이라 터미널 칸에 맞는다 (기본 글꼴은 한글이 좁아서 글자 사이가 벌어졌다).
