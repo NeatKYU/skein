@@ -6,6 +6,7 @@
 //! 더 앞은 「앞 대화 더 보기」로 2MB씩 (`older`).
 //! Codex 대화 기록(`~/.codex/sessions/년/월/일/rollout-<시각>-<대화 번호>.jsonl`)도 같은 말풍선 줄로 읽는다 (2026-12-17 화면 점검 P4,
 //! 아래 `Feed::codex`). 줄 모양이 달라서(`{"timestamp","type","payload"}`) 줄마다 어느 쪽인지 본다.
+//! 폰 목록의 둘째 줄(마지막 답 · 지금 하는 일 한 줄, 2026-12-21)은 채팅과 따로 기록 끝의 몇 줄만 쥐고 따라 읽는다 (`last` · `waiting`).
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -70,6 +71,9 @@ pub struct Tool {
     /// 채팅 줄이 커지지 않게 한다
     #[serde(skip_serializing_if = "String::is_empty")]
     pub cmd: String,
+    /// 끝난 명령의 첫 줄 (폰 목록의 둘째 줄만 쓴다: 명령이 끝나고 다음 일을 하기 전까지)
+    #[serde(skip)]
+    pub ran: String,
 }
 
 /// 화면에 보내는 것: 화면이 가진 줄(`have`) 뒤, 바뀐 줄이 있으면 그 줄부터
@@ -252,7 +256,7 @@ impl Feed {
         if let Some(t) = tools.get_mut(at) {
             t.done = true;
             t.failed = failed;
-            t.cmd = String::new();
+            t.ran = clip_head(gist(&std::mem::take(&mut t.cmd)), MAX_LAST);
             self.touch(seq);
         }
     }
@@ -326,8 +330,8 @@ impl Feed {
     }
 
     /// 쥐는 줄이 너무 많으면 앞에서 버린다
-    fn trim(&mut self) {
-        let over = self.items.len().saturating_sub(MAX_ITEMS);
+    fn trim(&mut self, max: usize) {
+        let over = self.items.len().saturating_sub(max);
         if over == 0 {
             return;
         }
@@ -504,6 +508,25 @@ fn clip_head(text: &str, max: usize) -> String {
     }
 }
 
+/// 명령을 한 줄로 볼 때의 알맹이: 빈 줄 · 주석 줄과 앞의 `cd <폴더> &&`를 뺀 첫 줄 (2026-12-21 이 맥의 명령 3,414개 가운데
+/// 2,064개가 `cd …`로 시작해서 폰 목록 한 줄에 폴더만 보였다). 허락 카드는 이것이 아니라 명령 전체를 보인다
+pub(crate) fn gist(cmd: &str) -> &str {
+    let mut lines = cmd.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).peekable();
+    while let Some(mut l) = lines.next() {
+        while let Some(rest) = l.strip_prefix("cd ") {
+            match rest.find("&& ").map(|i| i + 3).or_else(|| rest.find("; ").map(|i| i + 2)) {
+                Some(i) => l = rest[i..].trim_start(),
+                None if lines.peek().is_some() => l = "",
+                None => break,
+            }
+        }
+        if !l.is_empty() {
+            return l;
+        }
+    }
+    cmd.trim()
+}
+
 /// 기록 하나를 따라 읽는 상태
 #[derive(Default)]
 struct Follow {
@@ -624,7 +647,7 @@ fn read_path(path: &Path, cwd: &str, have: usize, epoch: u64) -> Chat {
             }
         }
     }
-    r.feed.trim();
+    r.feed.trim(MAX_ITEMS);
     let base = r.feed.base;
     let total = base + r.feed.items.len();
     let now = std::time::Instant::now();
@@ -684,6 +707,163 @@ fn older_path(path: &Path, cwd: &str, before: u64) -> Older {
         }
     }
     Older { items: feed.items, start }
+}
+
+// ── 폰 목록의 둘째 줄 (2026-12-21 폰 목록 「메신저처럼」, 캔버스 「Skein 시안 모음」 › 폰 앱 새 모양의 1-1) ──
+
+/// 둘째 줄의 글자 수 상한 (폰 한 줄에 30자쯤이라 넉넉하다)
+const MAX_LAST: usize = 160;
+/// 처음엔 기록 끝에서 이만큼 읽고, 답이 없으면 4배씩 `LAST_WHOLE`까지. 그동안 이보다 많이 밀렸으면 다시 끝에서부터
+const LAST_TAIL: u64 = 64 * 1024;
+const LAST_WHOLE: u64 = 4 * 1024 * 1024;
+/// 대화마다 쥐는 말풍선 줄 수 · 쥐는 대화 수 (넘으면 처음부터 다시 읽는다)
+const LAST_ITEMS: usize = 8;
+const MAX_TAILS: usize = 32;
+
+/// 마지막 답이나 지금 하는 일 한 줄
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Last {
+    pub text: String,
+    /// 명령 · 파일 이름이라 고정폭으로 보인다
+    pub mono: bool,
+}
+
+/// 기록의 끝 몇 줄만 쥐고 따라 읽는다. 채팅 보기(`Follow`: 2MB · 말풍선 400개)는 화면이 채팅을 볼 때만 쓰고, 이것은 목록의
+/// 모든 에이전트를 본다
+struct Tail {
+    path: PathBuf,
+    offset: u64,
+    feed: Feed,
+}
+
+impl Tail {
+    fn read(&mut self, cwd: &str) {
+        let Ok(mut f) = File::open(&self.path) else { return };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len == self.offset {
+            return;
+        }
+        if self.offset == 0 || len < self.offset || len - self.offset > LAST_WHOLE {
+            (self.offset, self.feed) = (0, Feed::default());
+            let mut tail = LAST_TAIL;
+            loop {
+                let whole = tail >= len || tail >= LAST_WHOLE;
+                if let Some((feed, _, end)) = window(&mut f, len.saturating_sub(tail), len, cwd) {
+                    if whole || feed.items.iter().any(|i| matches!(i, Item::Ai { .. })) {
+                        (self.feed, self.offset) = (feed, end);
+                        break;
+                    }
+                }
+                if whole {
+                    break;
+                }
+                tail *= 4;
+            }
+        } else {
+            let mut buf = Vec::new();
+            if f.seek(SeekFrom::Start(self.offset)).is_ok() && f.read_to_end(&mut buf).is_ok() {
+                // 쓰는 중인 마지막 줄(줄바꿈 전)은 다음에 읽는다
+                if let Some(end) = buf.iter().rposition(|b| *b == b'\n').map(|i| i + 1) {
+                    for line in String::from_utf8_lossy(&buf[..end]).lines() {
+                        self.feed.line(line, cwd);
+                    }
+                    self.offset += end as u64;
+                }
+            }
+        }
+        self.feed.trim(LAST_ITEMS);
+    }
+}
+
+/// 이 대화의 끝 몇 줄로 `f`를 부른다
+fn with_tail<T>(kind: &str, session: &str, cwd: &str, f: impl FnOnce(&[Item]) -> T) -> Option<T> {
+    static TAILS: OnceLock<Mutex<HashMap<String, Tail>>> = OnceLock::new();
+    let mut all = TAILS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    // 기록 파일은 찾은 것을 기억한다 (찾을 때마다 프로젝트 폴더를 다 본다)
+    if !all.get(session).is_some_and(|t| t.path.is_file()) {
+        let path = if kind == "codex" { codex_rollout(session)? } else { activity::transcript(session)? };
+        if all.len() >= MAX_TAILS {
+            all.clear();
+        }
+        all.insert(session.to_string(), Tail { path, offset: 0, feed: Feed::default() });
+    }
+    let t = all.get_mut(session)?;
+    t.read(cwd);
+    Some(f(&t.feed.items))
+}
+
+/// 목록의 둘째 줄: 일하는 중이면 지금 하는 일(명령 · 파일 · 방금 한 말), 아니면 마지막 답의 앞부분
+pub fn last(kind: &str, session: &str, cwd: &str, working: bool) -> Option<Last> {
+    with_tail(kind, session, cwd, |items| last_of(items, working)).flatten()
+}
+
+/// 결과를 기다리는 도구들, 앞에서부터 (마지막으로 시킨 일 뒤). 허락 창이 뜬 동안 무엇을 허락하는지 볼 때
+pub fn waiting(kind: &str, session: &str, cwd: &str) -> Vec<Tool> {
+    with_tail(kind, session, cwd, |items| {
+        let from = items.iter().rposition(|i| matches!(i, Item::Me { .. })).map_or(0, |i| i + 1);
+        let tools = items[from..].iter().filter_map(|i| if let Item::Tools { tools, .. } = i { Some(tools) } else { None });
+        tools.flatten().filter(|t| !t.done).cloned().collect()
+    })
+    .unwrap_or_default()
+}
+
+fn last_of(items: &[Item], working: bool) -> Option<Last> {
+    let say = |text: String| (!text.is_empty()).then_some(Last { text, mono: false });
+    items.iter().rev().find_map(|item| match item {
+        Item::Ai { text, .. } => say(plain(text, MAX_LAST)),
+        Item::Me { text, .. } => say(format!("나: {}", plain(text, MAX_LAST))),
+        Item::Note { text, .. } => say(text.clone()).filter(|_| !working && text == "멈췄어요"),
+        // 쉴 때는 마지막에 쓴 도구가 아니라 마지막 답
+        Item::Tools { tools, .. } if working => {
+            let now = tools.iter().rev().find(|t| !t.done).or(tools.last());
+            now.and_then(tool_line).or_else(|| tools.iter().rev().find_map(tool_line))
+        }
+        Item::Tools { .. } => None,
+    })
+}
+
+/// 도구 하나를 한 줄로: 명령 그대로, 파일은 이름만, 나머지는 대상
+fn tool_line(t: &Tool) -> Option<Last> {
+    if let Some(cmd) = [&t.cmd, &t.ran].into_iter().find(|c| !c.is_empty()) {
+        return Some(Last { text: clip_head(gist(cmd), MAX_LAST), mono: true });
+    }
+    let file = matches!(t.name.as_str(), "Read" | "Edit" | "MultiEdit" | "Write" | "NotebookRead" | "NotebookEdit");
+    let text = if file { t.target.rsplit('/').next().unwrap_or(&t.target) } else { &t.target };
+    let mono = file || matches!(t.group.as_str(), "read");
+    (!text.is_empty()).then(|| Last { text: clip_head(text, MAX_LAST), mono })
+}
+
+/// 마크다운을 한 줄 글로: 제목 · 목록 · 인용 표시, 굵게 · 코드 표시, 코드 울타리, 표 줄을 빼고 줄을 빈칸으로 잇는다
+fn plain(md: &str, max: usize) -> String {
+    let mut out = String::new();
+    for line in md.lines() {
+        let mut l = line.trim();
+        if l.starts_with("```") || l.starts_with('|') || (l.len() >= 3 && l.chars().all(|c| matches!(c, '-' | '*' | '_' | '='))) {
+            continue;
+        }
+        l = l.trim_start_matches(['#', '>']).trim_start();
+        l = ["- ", "* ", "+ "].iter().find_map(|m| l.strip_prefix(m)).unwrap_or(l);
+        if l.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        // 링크는 글만 (`[글](주소)`)
+        let mut rest = l;
+        while let Some(i) = rest.find("](") {
+            let Some(open) = rest[..i].rfind('[') else { break };
+            let Some(close) = rest[i..].find(')') else { break };
+            out.push_str(rest[..open].trim_end_matches('!'));
+            out.push_str(&rest[open + 1..i]);
+            rest = &rest[i + close + 1..];
+        }
+        out.push_str(rest);
+        if out.chars().count() > max * 2 {
+            break;
+        }
+    }
+    clip_head(out.replace("**", "").replace(['`'], "").trim(), max)
 }
 
 #[cfg(test)]
@@ -791,6 +971,60 @@ mod tests {
         assert_eq!(old.start, 0);
         assert!(old.items.iter().all(|i| !matches!(i, Item::Tools { tools, .. } if tools.iter().any(|t| !t.done))));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_one_line_for_the_phone_list() {
+        let dir = std::env::temp_dir().join(format!("skein-last-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.jsonl");
+        let ts = "2026-12-21T05:00:00.000Z";
+        let me = |t: &str| line(serde_json::json!({"type":"user","timestamp":ts,"message":{"content":t}}));
+        let ai = |id: &str, t: &str| line(serde_json::json!({"type":"assistant","timestamp":ts,"message":{"id":id,"content":[{"type":"text","text":t}]}}));
+        let tool = |id: &str, name: &str, input: Value| {
+            line(serde_json::json!({"type":"assistant","timestamp":ts,"message":{"id":id,"content":[{"type":"tool_use","id":id,"name":name,"input":input}]}}))
+        };
+        let done = |id: &str| line(serde_json::json!({"type":"user","timestamp":ts,"message":{"content":[{"type":"tool_result","tool_use_id":id,"content":"ok"}]}}));
+        let mut t = Tail { path: path.clone(), offset: 0, feed: Feed::default() };
+        let mut now = |more: String, working: bool| {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
+            f.write_all(more.as_bytes()).unwrap();
+            t.read("/r");
+            (last_of(&t.feed.items, working), t.feed.items.len())
+        };
+        let say = |t: &str, mono: bool| Some(Last { text: t.into(), mono });
+
+        // 막 시켰다 → 내 말, 일하는 중 → 방금 한 말 → 돌리는 명령(Claude가 쓴 설명이 아니라) → 끝나도 그 명령 → 파일은 이름만
+        assert_eq!(now(me("목록을 고쳐줘"), true).0, say("나: 목록을 고쳐줘", false));
+        assert_eq!(now(ai("m1", "먼저 볼게요."), true).0, say("먼저 볼게요.", false));
+        let bash = serde_json::json!({"command":"\ncargo test chat::\necho 끝","description":"시험 돌리기"});
+        assert_eq!(now(tool("t1", "Bash", bash), true).0, say("cargo test chat::", true));
+        assert_eq!(now(done("t1"), true).0, say("cargo test chat::", true));
+        let edit = serde_json::json!({"file_path":"/r/src/list.dart","old_string":"a","new_string":"b"});
+        assert_eq!(now(tool("t2", "Edit", edit), true).0, say("list.dart", true));
+        // 대상이 없는 도구(할 일 목록)는 건너뛰고 바로 앞 것
+        assert_eq!(now(tool("t3", "TodoWrite", serde_json::json!({})), true).0, say("list.dart", true));
+        // 다 하고 쉬면 마지막 답의 앞부분, 마크다운 없이. 도구 · 줄이기 알림은 답이 아니다
+        let md = "## 다 됐어요\n\n**목록**을 `list.dart`에서 [시안](https://x.y)대로 바꿨어요.\n\n```sh\nflutter test\n```\n- 시험 6개 통과\n\n| 표 | 값 |\n|---|---|";
+        assert_eq!(now(ai("m2", md), false).0, say("다 됐어요 목록을 list.dart에서 시안대로 바꿨어요. flutter test 시험 6개 통과", false));
+        let compact = line(serde_json::json!({"type":"system","subtype":"compact_boundary","timestamp":ts,"compactMetadata":{"trigger":"auto"}}));
+        assert!(now(compact, false).0.unwrap().text.starts_with("다 됐어요"));
+        // 멈췄으면 멈췄다고, 쥐는 줄은 몇 개뿐
+        assert_eq!(now(me("[Request interrupted by user]"), false).0, say("멈췄어요", false));
+        let many: String = (0..40).map(|i| me(&format!("일 {i}")) + &ai(&format!("a{i}"), &format!("답 {i}"))).collect();
+        assert_eq!(now(many, false), (say("답 39", false), LAST_ITEMS));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn finds_the_gist_of_a_command() {
+        assert_eq!(gist("npm run build"), "npm run build");
+        assert_eq!(gist("cd /r/office-tauri && npx vite build"), "npx vite build");
+        assert_eq!(gist("cd ~/a; cd b && ls -la"), "ls -la");
+        assert_eq!(gist("\n# 시험\ncd /r/src\ncargo test && echo 끝"), "cargo test && echo 끝");
+        // 폴더만 옮기는 명령은 그대로
+        assert_eq!(gist("cd /r/src"), "cd /r/src");
+        assert_eq!(gist("  "), "");
     }
 
     #[test]
@@ -909,6 +1143,14 @@ mod tests {
         let again = read(c.items.len(), c.epoch);
         let json = serde_json::to_string(&c).unwrap().len();
         println!("처음 {first:?} · 줄 {} · JSON {json}B / 다음 {:?} · 다시 보낸 줄 {}", c.items.len(), t.elapsed(), again.items.len());
+        // 폰 목록의 둘째 줄: 처음(기록 끝에서 넓히기) · 다음(새 줄만)
+        let kind = if codex { "codex" } else { "claude" };
+        let t = std::time::Instant::now();
+        let line = last(kind, &session, "", false);
+        let one = t.elapsed();
+        let t = std::time::Instant::now();
+        let working = last(kind, &session, "", true);
+        println!("둘째 줄 처음 {one:?} · 다음 {:?} / {line:?} / 일하는 중이면 {working:?} / 기다리는 도구 {}", t.elapsed(), waiting(kind, &session, "").len());
         // 내가 시킨 말(me)이 몇 개 · 마지막 것
         let mine: Vec<_> = c.items.iter().filter_map(|i| if let Item::Me { text, .. } = i { Some(text.clone()) } else { None }).collect();
         println!("내 말 {}개 · 마지막 {:?}", mine.len(), mine.last().map(|t| t.chars().take(60).collect::<String>()));

@@ -20,6 +20,12 @@
 //!   · say {id, text, files} → ok (`prompt::send`, 맥 채팅 보기의 보내기와 같다) · stop {id} → ok (Esc)
 //!   · choices {id} → choices {choices, tool} (허락 · 고르기 창의 보기와 기다리는 도구) · pick {id, n, text} · refuse {id} → ok
 //!   · put {seq, name, data(base64), last} → put {path} (사진 한 조각씩, 다 받으면 받은 파일. 보내기는 say의 files로)
+//!   2026-12-21 폰 앱 새 모양에서 더한 것:
+//!   panes의 자리마다 last(목록의 둘째 줄: 허락할 명령 · 지금 하는 일 · 마지막 답) · mono(고정폭) · bg(뒤에서 도는 일의 수)
+//!   · lines {} → lines {lines: {id: {text, mono}}} (목록이 보이는 동안 폰이 2초마다: 일하거나 허락을 기다리는 에이전트의 둘째 줄만)
+//!   · seen {id} → ok (폰에서 대화를 봤다: 안 읽음 → 쉬는 중. 전에는 터미널로 붙을 때만 알려서 대화 보기로 읽으면 안 읽음이 그대로였다)
+//!   · choices 답에 asked(무엇을 묻는지 `prompt::Asked`) · free(글을 직접 써서 답하는 보기 번호) · multi(여럿 고르는 창)
+//!   · pick에 say가 있으면 그 글을 써서 답한다 (`free`로 온 보기만)
 //! - 폰이 붙으면 그 자리를 폰 크기로 바꾼다. 폰이 떨어지면 `left`로 Skein 화면에 알려서 대화창이 제 크기를 다시 보낸다.
 //! - Skein 앱이 켜져 있을 때만 돈다 (키퍼처럼 따로 떠 있지 않는다).
 
@@ -57,8 +63,8 @@ const MAX_PLAIN: usize = MAX_MSG - 16;
 const MAX_PUT: usize = 20 * 1024 * 1024;
 /// 받은 사진을 두는 날 수 (새 사진을 받을 때 오래된 것을 지운다)
 const PUT_DAYS: u64 = 7;
-/// 이 맥의 브리지가 아는 것 (악수 답 `can`): 채팅 줄 · 보내기 · 멈추기, 허락 보기 고르기, 사진 받기
-const CAN: [&str; 3] = ["chat", "choices", "put"];
+/// 이 맥의 브리지가 아는 것 (악수 답 `can`): 채팅 줄 · 보내기 · 멈추기, 허락 보기 고르기, 사진 받기, 목록의 둘째 줄, 봤다고 알리기
+const CAN: [&str; 5] = ["chat", "choices", "put", "lines", "seen"];
 /// 폰이 이만큼 아무 말이 없으면 끊는다 (폰은 15초마다 ping)
 const IDLE: Duration = Duration::from_secs(45);
 /// 폰으로 보낼 화면 출력 줄 (폰이 못 따라오면 붙기를 끊고 폰이 다시 붙는다: 다시 붙으면 지금 화면부터)
@@ -791,10 +797,17 @@ impl Bridge {
             }
             "choices" => {
                 let id = v["id"].as_str().unwrap_or_default();
-                let choices = if keep::is_keep(id) { crate::prompt::choices_of(id).unwrap_or_default() } else { vec![] };
-                // 무엇을 허락하는지: 대화 기록에서 결과를 기다리는 도구 (맥 채팅 보기의 빨간 카드와 같다)
-                let tool = if choices.is_empty() { None } else { slot(id).and_then(|p| waiting_tool(&p)) };
-                conn.json(&json!({ "t": "choices", "q": v["q"], "id": id, "choices": choices, "tool": tool }));
+                let window = if keep::is_keep(id) { crate::prompt::window_of(id).ok().flatten() } else { None };
+                let slot = window.as_ref().and_then(|_| slot(id));
+                conn.json(&json!({
+                    "t": "choices", "q": v["q"], "id": id,
+                    "choices": window.as_ref().map(|w| w.choices.as_slice()).unwrap_or_default(),
+                    // 2026-12-21 전의 폰 앱이 보는 것: 대화 기록에서 결과를 기다리는 도구
+                    "tool": slot.as_ref().and_then(|p| waiting(p).pop()),
+                    "asked": slot.as_ref().zip(window.as_ref()).map(|(p, w)| asked(&w.asked, waiting(p))),
+                    "free": window.as_ref().and_then(|w| w.free),
+                    "multi": window.as_ref().is_some_and(|w| w.multi),
+                }));
             }
             "pick" | "refuse" => {
                 let id = v["id"].as_str().unwrap_or_default();
@@ -802,11 +815,35 @@ impl Bridge {
                     Err("그 자리가 없어요".to_string())
                 } else if v["op"] == "pick" {
                     let n = v["n"].as_u64().unwrap_or(0) as usize;
-                    crate::prompt::pick(id, n, v["text"].as_str().unwrap_or_default())
+                    let text = v["text"].as_str().unwrap_or_default();
+                    match v["say"].as_str() {
+                        Some(say) => crate::prompt::pick_with(id, n, text, say),
+                        None => crate::prompt::pick(id, n, text),
+                    }
                 } else {
                     crate::prompt::refuse(id)
                 };
                 conn.json(&json!({ "t": "ok", "q": v["q"], "error": r.err() }));
+            }
+            "seen" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let r = match slot(id) {
+                    Some(p) if p.status == "done" => keep::seen(id),
+                    Some(_) => Ok(()),
+                    None => Err("그 자리가 없어요".into()),
+                };
+                conn.json(&json!({ "t": "ok", "q": v["q"], "error": r.err() }));
+            }
+            "lines" => {
+                let mut lines = serde_json::Map::new();
+                for p in keep::list().unwrap_or_default() {
+                    if is_agent(&p) && matches!(p.status.as_str(), "working" | "blocked") {
+                        if let Some(l) = last_line(&p) {
+                            lines.insert(p.id, json!(l));
+                        }
+                    }
+                }
+                conn.json(&json!({ "t": "lines", "q": v["q"], "lines": lines }));
             }
             "put" => {
                 let r = take_part(conn, v);
@@ -834,18 +871,61 @@ fn read_chat(p: &keep::Info, have: usize, epoch: u64) -> crate::chat::Chat {
     }
 }
 
-/// 허락을 기다리는 도구: 마지막으로 시킨 일 뒤의 마지막 도구 묶음에서 결과가 아직 안 온 마지막 것
-fn waiting_tool(p: &keep::Info) -> Option<crate::chat::Tool> {
-    // 따라 읽기 번호 0은 없어서 쥐고 있는 줄을 다 받는다
-    let chat = read_chat(p, 0, 0);
-    for it in chat.items.iter().rev() {
-        match it {
-            crate::chat::Item::Tools { tools, .. } => return tools.iter().rev().find(|t| !t.done).cloned(),
-            crate::chat::Item::Me { .. } => return None,
-            _ => {}
+/// 자리의 앞에 에이전트가 떠 있다 (아니면 터미널)
+fn is_agent(p: &keep::Info) -> bool {
+    p.busy && p.kind != "shell"
+}
+
+/// 대화 기록에서 결과를 기다리는 도구들, 앞에서부터
+fn waiting(p: &keep::Info) -> Vec<crate::chat::Tool> {
+    match (p.session.as_deref(), p.kind.as_str()) {
+        (Some(s), "claude" | "codex") => crate::chat::waiting(&p.kind, s, &p.cwd),
+        _ => vec![],
+    }
+}
+
+/// 허락 · 고르기 창이 묻는 것. 창에 보인 글이 먼저다: 나란히 부른 명령 가운데 지금 묻는 것, 팀원이 부른 허락(팀장의 대화
+/// 기록에는 없다)도 맞게. 명령은 화면에서 창 폭에 맞춰 접혀 있어서 대화 기록에 같은 명령이 있으면 그 글을 쓴다.
+/// 창에서 못 읽었으면 (Codex) 대화 기록에서 기다리는 도구
+fn asked(seen: &crate::prompt::Asked, mut waiting: Vec<crate::chat::Tool>) -> crate::prompt::Asked {
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mut a = seen.clone();
+    if a.what.is_empty() && a.mono {
+        let shown = squash(&a.text);
+        if let Some(t) = waiting.into_iter().find(|t| !t.cmd.is_empty() && squash(&t.cmd) == shown) {
+            a.text = t.cmd;
+        }
+    } else if a.text.is_empty() {
+        if let Some(t) = waiting.pop() {
+            let what = match (t.cmd.is_empty(), t.group.as_str()) {
+                (false, _) => "",
+                (_, "write") => "파일 고치기",
+                (_, "read") => "파일 읽기",
+                (_, "web") => "웹 열기",
+                _ => t.name.as_str(),
+            };
+            a = crate::prompt::Asked { what: what.into(), text: if t.cmd.is_empty() { t.target } else { t.cmd }, mono: true };
         }
     }
-    None
+    a
+}
+
+/// 목록의 둘째 줄: 허락 · 고르기 창이면 묻는 것, 일하는 중이면 지금 하는 일, 아니면 마지막 답
+fn last_line(p: &keep::Info) -> Option<crate::chat::Last> {
+    if p.status == "blocked" && keep::is_keep(&p.id) {
+        if let Ok(Some(w)) = crate::prompt::window_of(&p.id) {
+            let a = asked(&w.asked, waiting(p));
+            // 명령이면 알맹이 한 줄 (전체는 들어가서 허락 카드에)
+            let line = if a.mono { crate::chat::gist(&a.text) } else { a.text.lines().next().unwrap_or_default().trim() };
+            if !line.is_empty() {
+                return Some(crate::chat::Last { text: line.chars().take(160).collect(), mono: a.mono });
+            }
+        }
+    }
+    match (p.session.as_deref(), p.kind.as_str()) {
+        (Some(s), "claude" | "codex") => crate::chat::last(&p.kind, s, &p.cwd, matches!(p.status.as_str(), "working" | "blocked")),
+        _ => None,
+    }
 }
 
 /// 폰이 보낸 사진을 두는 곳 (`~/Library/Caches/com.neatkyu.skein/phone`: 빈칸 없는 경로라 붙여 넣기 쉽다).
@@ -1212,7 +1292,7 @@ fn panes() -> Vec<Value> {
         .unwrap_or_default()
         .into_iter()
         .map(|p| {
-            let agent = p.busy && p.kind != "shell";
+            let agent = is_agent(&p);
             let folder = if p.cwd == home {
                 "홈 (~)".to_string()
             } else {
@@ -1230,10 +1310,20 @@ fn panes() -> Vec<Value> {
             } else {
                 title.to_string()
             };
-            json!({
+            let mut v = json!({
                 "id": p.id, "kind": p.kind, "name": name, "folder": folder, "cwd": p.cwd, "status": p.status,
                 "agent": agent, "program": p.program, "started": p.started,
-            })
+            });
+            if p.bg > 0 {
+                v["bg"] = json!(p.bg);
+            }
+            if let Some(l) = agent.then(|| last_line(&p)).flatten() {
+                v["last"] = json!(l.text);
+                if l.mono {
+                    v["mono"] = json!(true);
+                }
+            }
+            v
         })
         .collect()
 }
@@ -1645,6 +1735,26 @@ mod tests {
         assert!(take_part(&conn, &json!({ "seq": 2, "data": "AAAA" })).is_err(), "차례가 어긋남");
         assert!(!left.exists(), "어긋나면 반쯤 받은 파일은 지운다");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shows_the_exact_command_to_allow() {
+        use crate::chat::Tool;
+        use crate::prompt::Asked;
+        let bash = |cmd: &str| Tool { name: "Bash".into(), group: "shell".into(), target: "설명".into(), cmd: cmd.into(), ..Default::default() };
+        let shown = |t: &str| Asked { what: String::new(), text: t.into(), mono: true };
+        // 나란히 부른 명령: 창에 보인 것. 화면에서 접힌 줄은 대화 기록의 글로
+        let two = vec![bash("touch a.txt &&\n  touch b.txt"), bash("rm -rf build")];
+        assert_eq!(asked(&shown("touch a.txt &&\ntouch b.txt"), two.clone()).text, "touch a.txt &&\n  touch b.txt");
+        // 팀원이 부른 허락은 기록에 없다: 다른 명령을 보여 주지 않고 창의 글 그대로
+        assert_eq!(asked(&shown("touch from-helper.txt"), two).text, "touch from-helper.txt");
+        // 창에서 못 읽었으면 (Codex) 기다리는 도구
+        assert_eq!(asked(&Asked::default(), vec![bash("cargo test")]), shown("cargo test"));
+        let edit = Tool { name: "Edit".into(), group: "write".into(), target: "src/a.rs".into(), ..Default::default() };
+        assert_eq!(asked(&Asked::default(), vec![edit]), Asked { what: "파일 고치기".into(), text: "src/a.rs".into(), mono: true });
+        // 고르는 창의 물음은 그대로
+        let q = Asked { what: String::new(), text: "어디에 둘까요?".into(), mono: false };
+        assert_eq!(asked(&q, vec![bash("ls")]), q);
     }
 
     #[test]

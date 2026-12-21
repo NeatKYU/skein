@@ -405,6 +405,27 @@ pub fn pick(pane: &str, n: usize, text: &str) -> Result<(), String> {
     keep::write(pane, "\r")
 }
 
+/// 묻는 창에 글을 직접 써서 답한다 (폰, 2026-12-21): 「Type something else」 보기(n)로 옮겨 글을 붙여 넣고, 그 보기가 쓴 글로 바뀐 것을
+/// 본 뒤 Enter. 실제 Claude Code 2.1.352에서 이 순서로 답이 갔다. 칸이 한 줄이라 줄바꿈은 빈칸으로
+pub fn pick_with(pane: &str, n: usize, text: &str, say: &str) -> Result<(), String> {
+    let say = say.split_whitespace().collect::<Vec<_>>().join(" ");
+    if say.is_empty() {
+        return Err("보낼 글이 없어요".into());
+    }
+    move_to(pane, n, text)?;
+    keep::write(pane, &format!("\x1b[200~{say}\x1b[201~"))?;
+    let until = std::time::Instant::now() + Duration::from_secs(1);
+    loop {
+        std::thread::sleep(Duration::from_millis(60));
+        if choices_of(pane)?.iter().any(|c| c.on && c.n == n && c.text != text) {
+            return keep::write(pane, "\r");
+        }
+        if std::time::Instant::now() > until {
+            return Err("글이 들어갔는지 확인하지 못했어요. 터미널에서 답해 주세요".into());
+        }
+    }
+}
+
 /// 화면에서 같은 보기(번호 · 글)인지 보고 커서를 ↑↓로 거기까지 옮긴다
 fn move_to(pane: &str, n: usize, text: &str) -> Result<(), String> {
     let changed = || "허락 창이 바뀌었어요. 다시 확인해 주세요".to_string();
