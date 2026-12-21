@@ -281,6 +281,7 @@ SKEIN_BIN=$PWD/../src-tauri/target/debug/skein flutter test
 # 중계 서버 (Cloudflare Workers, 무료 요금제로 돼요)
 cd ../relay && npm install
 npm run dev                     # 이 맥에서 (ws://127.0.0.1:8787)
+npx wrangler secret put ALLOWED_MACS  # 받을 맥 (이 맥 토큰의 해시: 만드는 법은 CLAUDE.md 「밖에서도 연결」 줄)
 npx wrangler deploy             # 내 계정에 올리고, 나온 주소를 설정 › 폰 연결 › 서버 주소에
 ```
 
