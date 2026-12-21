@@ -16,12 +16,16 @@ export type Period = {
   cost: number;
   agents: number;
   codex: number;
+  /** 대화 기록이 지워져 토큰 · 일한 시간을 모르는 에이전트 */
+  lost: number;
   peak: number;
   record: boolean;
   work_ms: number;
   /** 첫 막대의 날 (로컬 날 번호: 1970-01-01 = 0) */
   start: number;
   bars: number[];
+  /** 막대마다 토큰을 모르는 에이전트 수 */
+  lost_bars: number[];
 };
 export type Usage = {
   today: number;
@@ -29,8 +33,8 @@ export type Usage = {
   first: number;
   periods: Period[];
   grass_from: number;
-  /** grass_from부터 오늘까지 날마다 [토큰, 에이전트] */
-  days: [number, number][];
+  /** grass_from부터 오늘까지 날마다 [토큰, 에이전트, 그 가운데 토큰을 모르는 에이전트] */
+  days: [number, number, number][];
 };
 export type RecentFolder = { name: string; path: string; short: string };
 
@@ -106,7 +110,30 @@ function heading(p: Period, u: Usage): { title: string; range: string; label: st
   }
 }
 
+/** 말풍선의 토큰: 「600만」 · 「600만 (에이전트 14명은 기록 없음)」 · 하나도 안 남았으면 「기록 없음 (에이전트 7명)」 */
+function tokensText(v: number, lost: number): string {
+  if (!lost) return ko(v);
+  return v > 0 ? `${ko(v)} (에이전트 ${lost}명은 기록 없음)` : `기록 없음 (에이전트 ${lost}명)`;
+}
+
 type Bar = { h: number; now: boolean; future: boolean; tip: string; lab: string };
+/** 대화 기록이 지워져 빈 막대들 (첫 칸, 칸 수) */
+type Gap = { from: number; len: number };
+
+/** 토큰이 0인 막대가 이어진 곳에서 기록이 지워진 첫 막대부터 마지막 막대까지 (사이의 쉰 칸은 같이 묶는다) */
+function gapsOf(p: Period): Gap[] {
+  const gaps: Gap[] = [];
+  let open = false;
+  p.bars.forEach((v, i) => {
+    if (v > 0) open = false;
+    if (v > 0 || !p.lost_bars[i]) return;
+    if (!open) gaps.push({ from: i, len: 0 });
+    open = true;
+    const g = gaps[gaps.length - 1];
+    g.len = i - g.from + 1;
+  });
+  return gaps;
+}
 
 function barsOf(p: Period, u: Usage): { bars: Bar[]; max: string } {
   const top = niceTop(Math.max(0, ...p.bars));
@@ -126,7 +153,7 @@ function barsOf(p: Period, u: Usage): { bars: Bar[]; max: string } {
       h: future ? 0 : v > 0 ? Math.max((v / top) * 100, 0.6) : 0,
       now: i === nowAt,
       future,
-      tip: `${n.tip} · ${future ? "아직" : ko(v)}`,
+      tip: `${n.tip} · ${future ? "아직" : tokensText(v, p.lost_bars[i])}`,
       lab: n.lab,
     };
   });
@@ -139,14 +166,19 @@ function Grass({ u }: { u: Usage }) {
   // 첫 기록 앞 날은 빈칸 (오늘 처음이거나 기록이 없으면 칸만 깐다: 한 칸만 떠 있으면 고장 난 것처럼 보여서)
   const fresh = u.first >= u.today;
   const from = fresh ? u.grass_from : Math.max(u.first, u.grass_from);
-  const worked = u.days.filter((d, i) => d[0] > 0 && u.grass_from + i >= from).length;
+  const shown = u.days.filter((_, i) => u.grass_from + i >= from);
+  const worked = shown.filter((d) => d[0] > 0 || d[1] > 0).length;
+  // 일은 했는데 대화 기록이 지워져 토큰을 모르는 날
+  const unknown = shown.filter((d) => d[0] === 0 && d[2] > 0).length;
   const cells = [];
   for (let i = 0; i < GRASS_WEEKS * 7; i++) {
     const day = u.grass_from + i;
-    const [tok, agents] = u.days[i] ?? [0, 0];
+    const [tok, agents, lost] = u.days[i] ?? [0, 0, 0];
     const off = day < from || day > u.today;
-    const cls = `st-cell l${off ? 0 : level(tok, top)}${off ? " off" : ""}${day === u.today ? " today" : ""}`;
-    const title = off ? undefined : `${md(day)} ${wd(day)} · ${tok > 0 ? `${ko(tok)} · 에이전트 ${agents}명` : "쉼"}`;
+    const none = !off && tok === 0 && lost > 0;
+    const cls = `st-cell l${off ? 0 : level(tok, top)}${off ? " off" : none ? " none" : ""}${day === u.today ? " today" : ""}`;
+    const what = lost ? tokensText(tok, lost) : agents ? `${ko(tok)} · 에이전트 ${agents}명` : "쉼";
+    const title = off ? undefined : `${md(day)} ${wd(day)} · ${what}`;
     cells.push(<i key={day} className={cls} title={title} />);
   }
   return (
@@ -154,7 +186,11 @@ function Grass({ u }: { u: Usage }) {
       <div className="st-cells" role="img" aria-label="날마다 쓴 토큰">
         {cells}
       </div>
-      <span className="st-note">{worked ? `${md(fresh ? u.today : from)}부터 · 일한 날 ${worked}일` : "아직 쓴 토큰이 없어요"}</span>
+      <span className="st-note">
+        {worked
+          ? `${md(fresh ? u.today : from)}부터 · 일한 날 ${worked}일${unknown ? ` (${unknown}일은 기록 없음)` : ""}`
+          : "아직 쓴 토큰이 없어요"}
+      </span>
     </div>
   );
 }
@@ -163,8 +199,17 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
   const p = u.periods.find((x) => x.key === period) ?? u.periods[0];
   const h = heading(p, u);
   const { bars, max } = barsOf(p, u);
+  const n = bars.length;
   // 말풍선은 문장마다 한 줄
-  const mine = "이 맥에서 쓴 것만 셌어요\n같은 아이디를 쓰는 다른 사람 몫은 없어요";
+  const mine = [
+    "이 맥에서 쓴 것만 셌어요",
+    "같은 아이디를 쓰는 다른 사람 몫은 없어요",
+    ...(p.lost ? [`기록이 지워진 대화 ${p.lost}개의 토큰은 빠져 있어요`] : []),
+  ].join("\n");
+  const who = [
+    ...(p.codex ? [`Claude ${p.agents - p.codex} · Codex ${p.codex}`] : []),
+    ...(p.lost ? [`${p.lost}명은 기록이 지워져 토큰과 일한 시간을 몰라요`] : []),
+  ].join("\n");
   return (
     <>
       <div className="st-head">
@@ -187,7 +232,7 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
         <Grass u={u} />
       </div>
       <div className="st-kpis">
-        <div className="st-kp" title={p.codex ? `Claude ${p.agents - p.codex} · Codex ${p.codex}` : undefined}>
+        <div className="st-kp" title={who || undefined}>
           <span>돌린 에이전트</span>
           <b>{p.agents.toLocaleString()}명</b>
         </div>
@@ -217,6 +262,16 @@ function Stats({ u, period, onPeriod }: { u: Usage; period: Key; onPeriod: (k: K
             <div key={i} className={`st-slot${b.now ? " now" : ""}${b.future ? " future" : ""}`} title={b.tip}>
               <i style={{ height: `${b.h}%` }} />
             </div>
+          ))}
+          {gapsOf(p).map((g) => (
+            // 칸 사이가 2px이라 한 칸의 폭 = (전체 + 2px) / 칸 수 − 2px
+            <span
+              key={g.from}
+              className="st-gap"
+              style={{ left: `calc((100% + 2px) * ${g.from / n})`, width: `calc((100% + 2px) * ${g.len / n} - 2px)` }}
+            >
+              {g.len / n > 0.12 && "기록 없음"}
+            </span>
           ))}
         </div>
         <div className="st-labels">

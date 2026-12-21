@@ -1,5 +1,6 @@
 // 미리보기용 가짜 시작 화면 통계 (mock.ts가 `usage_*` 명령에서 불러온다, 개발 빌드에만).
-// 숫자는 2026-12-17 이 맥에서 센 값을 닮게 지었다. 주소 값 usage=wait(세는 중) · fail(못 셈) · empty(처음 깐 맥)
+// 숫자는 2026-12-17 이 맥에서 센 값을 닮게 지었다. 주소 값 usage=wait(세는 중) · fail(못 셈) · empty(처음 깐 맥) ·
+// gap(대화 기록이 지워져 가운데가 빈 맥)
 import type { Key, Period, RecentFolder, Usage } from "./Start";
 
 const DAY = 86_400_000;
@@ -41,14 +42,14 @@ export function mockUsage(cmd: string): Promise<unknown> {
   const grassFrom = monday - 20 * 7;
   if (mode === "empty") {
     const zero = (key: Key, start: number, n: number): Period =>
-      ({ key, tokens: 0, cost: 0, agents: 0, codex: 0, peak: 0, record: false, work_ms: 0, start, bars: Array(n).fill(0) });
+      ({ key, tokens: 0, cost: 0, agents: 0, codex: 0, lost: 0, peak: 0, record: false, work_ms: 0, start, bars: Array(n).fill(0), lost_bars: Array(n).fill(0) });
     return Promise.resolve({
       today,
       hour,
       first: today,
       periods: [zero("today", today, 24), zero("week", monday, 7), zero("d30", today - 29, 30), zero("all", monday, 1)],
       grass_from: grassFrom,
-      days: Array(today - grassFrom + 1).fill([0, 0]),
+      days: Array(today - grassFrom + 1).fill([0, 0, 0]),
     } satisfies Usage);
   }
 
@@ -64,7 +65,16 @@ export function mockUsage(cmd: string): Promise<unknown> {
     const late = (d - first) / (today - first);
     return Math.round((0.08 + 0.9 * late * late) * (0.4 + rnd()) * 900_000_000);
   });
-  const days: [number, number][] = daily.map((t) => [t, t ? Math.max(1, Math.round(t / 40_000_000)) : 0]);
+  const agents = daily.map((t) => (t ? Math.max(1, Math.round(t / 40_000_000)) : 0));
+  // 지워진 곳: 43~94일째는 하나도 안 남았고, 그 뒤 두 주는 일부만 남았다
+  const lost = daily.map((_, i) => {
+    const n = mode === "gap" ? grassFrom + i - first : -1;
+    if (n < 43 || n > 108) return 0;
+    const all = agents[i];
+    daily[i] = n > 94 ? Math.round(daily[i] / 8) : 0;
+    return n > 94 ? Math.max(0, all - 1) : all;
+  });
+  const days = daily.map((t, i): [number, number, number] => [t, agents[i], lost[i]]);
   const sumFrom = (d: number) => daily.slice(Math.max(0, d - grassFrom)).reduce((a, b) => a + b, 0);
   const hourly = spread(
     880_000_000,
@@ -73,25 +83,28 @@ export function mockUsage(cmd: string): Promise<unknown> {
   const weeks = Math.floor((today - (first - weekday(first))) / 7) + 1;
   const weekly = Array.from({ length: weeks }, (_, w) => {
     const s = first - weekday(first) + 7 * w;
-    return daily.slice(Math.max(0, s - grassFrom), Math.max(0, s - grassFrom + 7)).reduce((a, b) => a + b, 0);
+    return [daily, lost].map((of) => of.slice(Math.max(0, s - grassFrom), Math.max(0, s - grassFrom + 7)).reduce((a, b) => a + b, 0));
   });
+  const lostAll = lost.reduce((a, b) => a + b, 0);
   const usage: Usage = {
     today,
     hour,
     first,
     periods: [
-      { key: "today", tokens: 880_000_000, cost: 387, agents: 23, codex: 2, peak: 10, record: true, work_ms: 11 * 3.6e6, start: today, bars: hourly },
+      { key: "today", tokens: 880_000_000, cost: 387, agents: 23, codex: 2, lost: 0, peak: 10, record: true, work_ms: 11 * 3.6e6, start: today, bars: hourly, lost_bars: hourly.map(() => 0) },
       {
         key: "week",
         tokens: sumFrom(monday),
         cost: 1934,
         agents: 47,
         codex: 4,
+        lost: 0,
         peak: 10,
         record: true,
         work_ms: 76 * 3.6e6,
         start: monday,
         bars: Array.from({ length: 7 }, (_, i) => daily[monday + i - grassFrom] ?? 0),
+        lost_bars: Array(7).fill(0),
       },
       {
         key: "d30",
@@ -99,23 +112,27 @@ export function mockUsage(cmd: string): Promise<unknown> {
         cost: 6800,
         agents: 199,
         codex: 21,
+        lost: 0,
         peak: 10,
         record: true,
         work_ms: 255 * 3.6e6,
         start: today - 29,
         bars: Array.from({ length: 30 }, (_, i) => daily[today - 29 + i - grassFrom] ?? 0),
+        lost_bars: Array(30).fill(0),
       },
       {
         key: "all",
         tokens: sumFrom(first),
         cost: 9293,
-        agents: 352,
+        agents: 352 + lostAll,
         codex: 46,
+        lost: lostAll,
         peak: 10,
         record: true,
         work_ms: 372 * 3.6e6,
         start: first - weekday(first),
-        bars: weekly,
+        bars: weekly.map((w) => w[0]),
+        lost_bars: weekly.map((w) => w[1]),
       },
     ],
     grass_from: grassFrom,

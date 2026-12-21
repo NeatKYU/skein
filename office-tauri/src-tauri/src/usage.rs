@@ -9,7 +9,9 @@
 //!
 //! 지워진 기록 (2026-12-21 「토큰 사용량이 중간에 비는데」): Claude Code는 30일 동안 안 쓴 대화 기록을 지운다 (`cleanupPeriodDays`,
 //! 처음 값 30). 지워진 기록의 요약은 `usage-kept.json`으로 옮겨 계속 센다 (`put_away`). 다시 만들 수 없는 것이라 `usage.json`과
-//! 따로 두고 세는 법이 바뀌어도 버리지 않는다. 지우기 전에 요약이 남게 하루에 한 번은 읽어 둔다 (`keep_up`).
+//! 따로 두고 세는 법이 바뀌어도 버리지 않는다. 지우기 전에 요약이 남게 하루에 한 번은 읽어 둔다 (`keep_up`). 요약을 남기기 전에
+//! 지워진 대화는 친 말을 적는 `~/.claude/history.jsonl`(대화 기록을 지워도 남는다)에서 찾는다 (`said`): 토큰은 몰라도 에이전트와
+//! 일한 날로는 세고, 화면은 「기록 없음」으로 보인다.
 //!
 //! 이 맥에서 쓴 것만 센다 (2026-12-21): 이 맥의 파일만 읽으니 같은 아이디로 다른 컴퓨터에서 쓴 것은 처음부터 없다. 다른 컴퓨터의
 //! 대화 기록이 옮겨 와 있어도 작업 폴더를 보고 뺀다 (`elsewhere`). 이 맥에서 쓴 것은 아이디가 여럿이어도 모두 더한다.
@@ -501,21 +503,25 @@ struct CacheFile {
     files: HashMap<String, Cached>,
 }
 
-/// 모든 기록 (경로, 종류)
-fn transcripts() -> Vec<(PathBuf, u8)> {
+/// Claude 폴더들(`~/.claude`와 예전 계정 `~/.claude-*`)에 있는 `name`. 링크는 따라간 실제 자리로 한 번만 (2026-12-17 이 맥의
+/// `~/.claude-artifacts/projects`는 `~/.claude/projects`를 가리키는 링크라서 같은 기록을 두 번 읽어 토큰이 두 배로 나왔다)
+fn in_claude(name: &str) -> Vec<PathBuf> {
     let home = home();
-    let mut roots = vec![home.join(".claude/projects")];
+    let mut out = vec![home.join(".claude").join(name)];
     for e in std::fs::read_dir(&home).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with(".claude-") && e.path().join("projects").is_dir() {
-            roots.push(e.path().join("projects"));
+        if e.file_name().to_string_lossy().starts_with(".claude-") {
+            out.push(e.path().join(name));
         }
     }
-    // 링크는 따라간 실제 폴더로 한 번만 (2026-12-17 이 맥의 `~/.claude-artifacts/projects`는 `~/.claude/projects`를 가리키는
-    // 링크라서 같은 기록을 두 번 읽어 토큰이 두 배로 나왔다)
     let mut seen = HashSet::new();
-    roots.retain(|r| std::fs::canonicalize(r).is_ok_and(|c| seen.insert(c)));
+    out.retain(|p| std::fs::canonicalize(p).is_ok_and(|c| seen.insert(c)));
+    out
+}
+
+/// 모든 기록 (경로, 종류)
+fn transcripts() -> Vec<(PathBuf, u8)> {
     let mut out = Vec::new();
-    for root in roots {
+    for root in in_claude("projects") {
         for proj in std::fs::read_dir(root).into_iter().flatten().flatten() {
             for f in std::fs::read_dir(proj.path()).into_iter().flatten().flatten() {
                 let p = f.path();
@@ -532,7 +538,7 @@ fn transcripts() -> Vec<(PathBuf, u8)> {
         }
     }
     // Codex: <년>/<월>/<일>/rollout-*.jsonl
-    let codex = home.join(".codex/sessions");
+    let codex = home().join(".codex/sessions");
     for y in std::fs::read_dir(codex).into_iter().flatten().flatten() {
         for m in std::fs::read_dir(y.path()).into_iter().flatten().flatten() {
             for d in std::fs::read_dir(m.path()).into_iter().flatten().flatten() {
@@ -761,6 +767,48 @@ fn sums() -> Vec<Sum> {
     held.files.values().chain(held.gone.values()).map(|c| c.s.clone()).collect()
 }
 
+// ───────────────────────── 말한 기록 ─────────────────────────
+
+/// `history.jsonl` 한 줄: 입력칸에 친 말
+#[derive(Deserialize)]
+struct SaidLine {
+    #[serde(default)]
+    display: String,
+    timestamp: i64,
+    #[serde(rename = "sessionId")]
+    session: String,
+    /// 말한 폴더
+    project: Option<String>,
+}
+
+/// 에이전트에게 한 말인지: 명령(`/clear`)과 셸 줄(`!ls`)은 아니다 (대화 기록에서 세는 것과 같게). `/`로 시작하는 경로는 말이다
+fn is_said(text: &str) -> bool {
+    let t = text.trim_start();
+    let command = t.strip_prefix('/').is_some_and(|r| !r.split_whitespace().next().unwrap_or("").contains('/'));
+    is_prompt(t) && !command && !t.starts_with('!')
+}
+
+fn read_said(path: &Path, out: &mut HashMap<String, Vec<i64>>) {
+    let Ok(f) = File::open(path) else { return };
+    for line in BufReader::new(f).split(b'\n').map_while(Result::ok) {
+        if let Ok(l) = serde_json::from_slice::<SaidLine>(&line) {
+            if is_said(&l.display) && ours(&None, &l.project) {
+                out.entry(l.session).or_default().push(l.timestamp);
+            }
+        }
+    }
+}
+
+/// 대화 번호 → 사람이 말한 때. 대화 기록이 지워진 대화를 찾는 데 쓴다 (2026-12-21 이 맥: 대화 기록이 다 남은 4주를 두 가지로 세면
+/// 에이전트 177 · 176명으로 같았다)
+fn said() -> HashMap<String, Vec<i64>> {
+    let mut out = HashMap::new();
+    for p in in_claude("history.jsonl") {
+        read_said(&p, &mut out);
+    }
+    out
+}
+
 // ───────────────────────── 로컬 시각 ─────────────────────────
 
 /// 그 때의 UTC와 로컬 시각 차이 (밀리초, 서울 = +9시간)
@@ -803,8 +851,8 @@ pub struct Usage {
     pub periods: Vec<Period>,
     /// 잔디 첫 칸의 날 (21주 전 월요일)
     pub grass_from: i64,
-    /// grass_from부터 오늘까지 날마다 [토큰, 사람이 말을 건 에이전트]
-    pub days: Vec<(u64, u32)>,
+    /// grass_from부터 오늘까지 날마다 [토큰, 사람이 말을 건 에이전트, 그 가운데 대화 기록이 지워져 토큰을 모르는 에이전트]
+    pub days: Vec<(u64, u32, u32)>,
 }
 
 #[derive(Serialize, Clone, Default, Debug)]
@@ -816,6 +864,8 @@ pub struct Period {
     pub agents: u32,
     /// 그 가운데 Codex
     pub codex: u32,
+    /// 그 가운데 대화 기록이 지워져 토큰 · 일한 시간을 모르는 것
+    pub lost: u32,
     pub peak: u32,
     /// 동시에 최고가 오늘 세운 새 기록이다
     pub record: bool,
@@ -824,6 +874,8 @@ pub struct Period {
     pub start: i64,
     /// 오늘 = 시간마다 24, 이번 주 = 날마다 7(월–일), 30일 = 날마다 30, 전체 = 주마다
     pub bars: Vec<u64>,
+    /// 막대마다 토큰을 모르는 에이전트 수
+    pub lost_bars: Vec<u32>,
 }
 
 /// 구간들이 가장 많이 겹친 수 (`lo..hi` 안만)
@@ -860,8 +912,11 @@ fn work(people: &[Person], lo: i64, hi: i64) -> i64 {
 }
 
 /// 에이전트 하나 (대화 번호가 같은 기록 파일을 합친 것)
+#[derive(Default)]
 struct Person {
     codex: bool,
+    /// 대화 기록이 지워져 말한 때만 안다
+    lost: bool,
     prompts: Vec<i64>,
     spans: Vec<(i64, i64)>,
     turns: Vec<(i64, i64)>,
@@ -872,7 +927,7 @@ fn people(all: &[Sum]) -> Vec<Person> {
     for s in all.iter().filter(|s| s.kind != HELPER && !s.skip) {
         let p = by
             .entry((s.kind, s.sid.as_str()))
-            .or_insert(Person { codex: s.kind == CODEX, prompts: vec![], spans: vec![], turns: vec![] });
+            .or_insert_with(|| Person { codex: s.kind == CODEX, ..Default::default() });
         p.prompts.extend(&s.prompts);
         p.spans.extend(s.all_spans());
         p.turns.extend(&s.turns);
@@ -890,7 +945,8 @@ fn people(all: &[Sum]) -> Vec<Person> {
     out
 }
 
-fn build(all: &[Sum], now: i64) -> Usage {
+/// `said`는 말한 기록: 대화 기록이 없는 대화도 에이전트로 센다
+fn build(all: &[Sum], said: &HashMap<String, Vec<i64>>, now: i64) -> Usage {
     let today = day_of(now);
     let hour = (now - day_start(today)).div_euclid(HOUR).clamp(0, 23);
     // 시간마다 토큰 · 값 (`claude -p` 대화는 빼고). 대화 번호가 같은 기록 파일은 같은 대화를 복사한 것이라 (저장소 폴더 이름을
@@ -918,7 +974,14 @@ fn build(all: &[Sum], now: i64) -> Usage {
         .map(|(h, _)| day_of(h * HOUR))
         .unwrap_or(today)
         .min(today);
-    let people = people(all);
+    let mut people = people(all);
+    let known: HashSet<&str> = all.iter().filter(|s| s.kind == CLAUDE).map(|s| s.sid.as_str()).collect();
+    for (id, at) in said {
+        // 하루가 안 된 것은 막 시작해서 아직 대화 기록이 없는 것일 수 있다
+        if !known.contains(id.as_str()) && at.iter().all(|&t| t < now - DAY) {
+            people.push(Person { lost: true, prompts: at.clone(), ..Default::default() });
+        }
+    }
     let spans: Vec<(i64, i64)> = people.iter().flat_map(|p| p.spans.iter().copied()).collect();
     let today0 = day_start(today);
     let before = peak(&spans, day_start(first), today0);
@@ -936,7 +999,12 @@ fn build(all: &[Sum], now: i64) -> Usage {
     let mut periods = Vec::new();
     for (key, start, n, step) in ranges {
         let lo = day_start(if key == "all" { first } else { start });
-        let mut p = Period { key, start, bars: vec![0; n], ..Default::default() };
+        let mut p = Period { key, start, bars: vec![0; n], lost_bars: vec![0; n], ..Default::default() };
+        // 그 때의 막대
+        let bar = |t: i64| {
+            let i = if step == 0 { (t - lo).div_euclid(HOUR) } else { (day_of(t) - start).div_euclid(step) };
+            usize::try_from(i).ok().filter(|&i| i < n)
+        };
         for (h, v) in hours.range(lo.div_euclid(HOUR)..) {
             let t = h * HOUR;
             if t > now {
@@ -944,15 +1012,22 @@ fn build(all: &[Sum], now: i64) -> Usage {
             }
             p.tokens += v[0];
             p.cost += v[1] as f64 / 1e6;
-            let i = if step == 0 { (t - lo).div_euclid(HOUR) } else { (day_of(t) - start).div_euclid(step) };
-            if let Some(b) = usize::try_from(i).ok().and_then(|i| p.bars.get_mut(i)) {
-                *b += v[0];
+            if let Some(i) = bar(t) {
+                p.bars[i] += v[0];
             }
         }
         for s in &people {
-            if s.prompts.iter().any(|&t| t >= lo && t <= now) {
-                p.agents += 1;
-                p.codex += s.codex as u32;
+            let mut at = s.prompts.iter().filter(|&&t| t >= lo && t <= now).peekable();
+            if at.peek().is_none() {
+                continue;
+            }
+            p.agents += 1;
+            p.codex += s.codex as u32;
+            if s.lost {
+                p.lost += 1;
+                for i in at.filter_map(|&t| bar(t)).collect::<HashSet<_>>() {
+                    p.lost_bars[i] += 1;
+                }
             }
         }
         p.peak = peak(&spans, lo, now);
@@ -963,7 +1038,7 @@ fn build(all: &[Sum], now: i64) -> Usage {
 
     // 잔디: 이번 주까지 21주, 날마다 토큰 · 에이전트
     let grass_from = today - weekday(today) - (GRASS_WEEKS - 1) * 7;
-    let mut days = vec![(0u64, 0u32); (today - grass_from + 1) as usize];
+    let mut days = vec![(0u64, 0u32, 0u32); (today - grass_from + 1) as usize];
     for (h, v) in hours.range(day_start(grass_from).div_euclid(HOUR)..) {
         if let Some(d) = usize::try_from(day_of(h * HOUR) - grass_from).ok().and_then(|i| days.get_mut(i)) {
             d.0 += v[0];
@@ -976,6 +1051,7 @@ fn build(all: &[Sum], now: i64) -> Usage {
             if i >= 0 && seen.insert(i) {
                 if let Some(d) = days.get_mut(i as usize) {
                     d.1 += 1;
+                    d.2 += s.lost as u32;
                 }
             }
         }
@@ -1015,7 +1091,10 @@ pub fn get(max_age: Duration) -> Result<Usage, String> {
     if let Some(u) = fresh() {
         return Ok(u);
     }
-    let u = low(|| build(&sums(), now_ms()))?;
+    let u = low(|| {
+        let said = said();
+        build(&sums(), &said, now_ms())
+    })?;
     *last().lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), u.clone()));
     Ok(u)
 }
@@ -1258,7 +1337,7 @@ mod tests {
         let files = HashMap::from([(path("live.jsonl"), one("live")), (path("gone.jsonl"), one("old"))]);
         let held = Held::open(CacheFile { v: CACHE_V, files }, load(&kept).unwrap());
         let all: Vec<Sum> = held.files.values().chain(held.gone.values()).map(|c| c.s.clone()).collect();
-        let u = build(&all, day_start(today) + 15 * HOUR);
+        let u = build(&all, &HashMap::new(), day_start(today) + 15 * HOUR);
         assert_eq!((u.periods[0].tokens, u.periods[0].agents), (1000 + 2000 + 1000, 3));
         // 망가진 파일은 옆에 남긴다
         std::fs::write(&kept, "{").unwrap();
@@ -1270,6 +1349,45 @@ mod tests {
         held.save_gone(&kept);
         assert!(held.unsaved && kept.is_dir());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn counts_conversations_whose_transcripts_are_gone() {
+        let file = std::env::temp_dir().join(format!("skein-usage-said-{}.jsonl", std::process::id()));
+        let line = |text: &str, id: &str| format!(r#"{{"display":"{text}","pastedContents":{{}},"timestamp":5,"project":"/a","sessionId":"{id}"}}"#) + "\n";
+        let far = line("다른 맥에서", "f").replace("\"/a\"", "\"/Users/someone-else/app\"");
+        let mut text = [line("고쳐줘", "a"), line("/clear", "b"), line("!ls", "c"), line("/Users/me/a.txt 봐줘", "d"), line(" ", "e"), far]
+            .concat()
+            .into_bytes();
+        text.extend(b"{\"display\":\"\xff\"}\n");
+        text.extend(line("또", "a").into_bytes());
+        std::fs::write(&file, text).unwrap();
+        let mut got = HashMap::new();
+        read_said(&file, &mut got);
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(got, HashMap::from([("a".to_string(), vec![5, 5]), ("d".to_string(), vec![5])]));
+
+        // 목요일. 지워진 대화는 월 · 화에 말했다
+        let today = day_of(iso_ms("2026-12-17T03:00:00.000Z").unwrap());
+        let now = day_start(today) + 15 * HOUR;
+        let said = HashMap::from([
+            ("gone".to_string(), vec![day_start(today - 3) + HOUR, day_start(today - 2) + HOUR]),
+            ("c".to_string(), vec![day_start(today - 1) + 10 * HOUR]),
+            // 막 시작해서 대화 기록이 아직 없는 대화는 지워진 것이 아니다
+            ("new".to_string(), vec![now - HOUR]),
+        ]);
+        let u = build(&[worked_at("f", today - 5, 10), worked_at("c", today - 1, 10)], &said, now);
+        let of = |key: &str| u.periods.iter().find(|p| p.key == key).unwrap();
+        assert_eq!((of("today").agents, of("today").lost), (0, 0));
+        assert_eq!((of("week").agents, of("week").lost), (2, 1));
+        assert_eq!(of("week").lost_bars, [1, 1, 0, 0, 0, 0, 0]);
+        assert_eq!((of("d30").lost_bars[26], of("d30").lost_bars[27], of("d30").lost_bars[28]), (1, 1, 0));
+        // 한 주에 두 번 말해도 한 명
+        assert_eq!((of("all").agents, of("all").lost, of("all").lost_bars.last()), (3, 1, Some(&1)));
+        assert_eq!(u.days[u.days.len() - 4..], [(0, 1, 1), (0, 1, 1), (1000, 1, 0), (0, 0, 0)]);
+        // 첫 토큰 앞의 말은 세지 않는다
+        let u = build(&[worked_at("c", today - 1, 10)], &said, now);
+        assert_eq!((u.first, u.periods[3].agents), (today - 1, 1));
     }
 
     #[test]
@@ -1352,7 +1470,8 @@ mod tests {
         let a = worked_at("a", today, 10);
         let copy = a.clone();
         let all = [a, worked_at("b", today, 10), worked_at("c", today - 1, 10), copy];
-        let u = build(&all, now);
+        let none = HashMap::new();
+        let u = build(&all, &none, now);
         let today_p = u.periods.iter().find(|p| p.key == "today").unwrap();
         assert_eq!(today_p.agents, 2);
         assert_eq!(today_p.peak, 2);
@@ -1367,10 +1486,10 @@ mod tests {
         assert_eq!(u.first, today - 1);
         // 잔디는 21주, 오늘 칸 = 토큰 2000 · 에이전트 2
         assert_eq!(u.grass_from, today - weekday(today) - 20 * 7);
-        assert_eq!(*u.days.last().unwrap(), (2000, 2));
-        assert_eq!(u.days[u.days.len() - 2], (1000, 1));
+        assert_eq!(*u.days.last().unwrap(), (2000, 2, 0));
+        assert_eq!(u.days[u.days.len() - 2], (1000, 1, 0));
         // 어제가 최고였으면 새 기록이 아니다
-        let u = build(&[worked_at("c", today - 1, 10), worked_at("d", today - 1, 10), worked_at("e", today, 9)], now);
+        let u = build(&[worked_at("c", today - 1, 10), worked_at("d", today - 1, 10), worked_at("e", today, 9)], &none, now);
         assert!(!u.periods[0].record);
     }
 
@@ -1410,22 +1529,26 @@ mod tests {
         }
         let s = low(sums).unwrap();
         let t = Instant::now();
-        let u = build(&s, now_ms());
+        let said = said();
+        println!("말한 기록 {}개: {:.0}ms", said.len(), t.elapsed().as_secs_f64() * 1000.0);
+        let t = Instant::now();
+        let u = build(&s, &said, now_ms());
         println!("세기: {:.0}ms", t.elapsed().as_secs_f64() * 1000.0);
         for p in &u.periods {
             println!(
-                "  {}: 토큰 {:.1}억 · ${:.0} · 에이전트 {} (Codex {}) · 동시에 최고 {}{} · 일한 시간 {:.0}시간",
+                "  {}: 토큰 {:.1}억 · ${:.0} · 에이전트 {} (Codex {}, 기록 없음 {}) · 동시에 최고 {}{} · 일한 시간 {:.0}시간",
                 p.key,
                 p.tokens as f64 / 1e8,
                 p.cost,
                 p.agents,
                 p.codex,
+                p.lost,
                 p.peak,
                 if p.record { " 새 기록" } else { "" },
                 p.work_ms as f64 / HOUR as f64
             );
         }
-        let worked = u.days.iter().filter(|d| d.0 > 0).count();
+        let worked = u.days.iter().filter(|d| d.0 > 0 || d.1 > 0).count();
         let file = std::fs::metadata(cache_path()).map(|m| m.len() / 1024).unwrap_or(0);
         println!("  첫 날 {} · 잔디 {}칸 · 일한 날 {worked} · 요약 파일 {file}KB", u.first, u.days.len());
         let t = Instant::now();
