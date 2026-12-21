@@ -111,6 +111,10 @@ pub struct Phone {
     /// 등록한 때, 마지막으로 붙은 때 (유닉스 초)
     pub added: u64,
     pub last: u64,
+    /// 중계 서버에 폰이 내는 토큰 (32바이트 16진수, 2026-12-21~). 맥이 만들어 암호 악수의 답으로 주고, 서버에는 해시만 알린다.
+    /// 그 전에 등록한 폰은 다음에 붙을 때 만든다 (그때까지 그 폰은 중계로 못 붙는다: 같은 Wi-Fi에서 한 번 붙으면 받는다)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_token: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -277,7 +281,7 @@ impl Bridge {
                 .map(|p| {
                     let o = online.get(p.id.as_str());
                     PhoneStatus {
-                        phone: p.clone(),
+                        phone: Phone { relay_token: None, ..p.clone() },
                         online: o.is_some(),
                         relayed: o.is_some_and(|o| o.0),
                         viewing: o.and_then(|o| o.1.clone()),
@@ -301,8 +305,8 @@ impl Bridge {
     pub fn set_relay(self: &Arc<Self>, url: Option<String>) -> Result<Status, String> {
         let url = url.map(|u| u.trim().trim_end_matches('/').to_string());
         if let Some(u) = url.as_deref().filter(|u| !u.is_empty()) {
-            if !(u.starts_with("wss://") || u.starts_with("ws://")) || u.contains(char::is_whitespace) {
-                return Err("중계 서버 주소는 wss://로 시작해요".into());
+            if !relay_url_ok(u) {
+                return Err("중계 서버 주소는 wss://로 시작해요 (ws://는 이 맥 안의 시험 서버만)".into());
             }
         }
         {
@@ -321,6 +325,8 @@ impl Bridge {
         let url = st.saved.relay_url();
         let want = st.listening.is_some() && url.is_some() && (!st.saved.phones.is_empty() || pairing_left(st).is_some());
         if want && st.relay.as_ref().is_some_and(|r| Some(&r.url) == url.as_ref()) {
+            // 그대로 두어도 받아 줄 폰은 바뀌었을 수 있다 (등록 · QR · 지우기)
+            self.sync_allow(st);
             return;
         }
         if let Some(old) = st.relay.take() {
@@ -333,12 +339,22 @@ impl Bridge {
         st.relay_gen += 1;
         let gen = st.relay_gen;
         let me = Arc::downgrade(self);
-        let r = Relay::start(&url, &relay::room(&st.public), &relay::token(&st.private), move |e| {
+        let token = relay::token(&st.private);
+        let r = Relay::start(&url, &relay::room(&token), &token, move |e| {
             if let Some(b) = me.upgrade() {
                 b.relay_event(gen, e);
             }
         });
         st.relay = Some(Arc::new(Relayed { relay: r, url, gen, now: Mutex::new(None) }));
+        self.sync_allow(st);
+    }
+
+    /// 중계 서버가 받아 줄 폰을 알린다: 등록한 폰들의 토큰과 살아 있는 QR의 등록 토큰 (해시만)
+    fn sync_allow(&self, st: &State) {
+        let Some(link) = st.relay.as_ref() else { return };
+        let phones: Vec<String> = st.saved.phones.iter().filter_map(|p| p.relay_token.as_deref()).map(relay::hash).collect();
+        let pair = st.pairing.as_ref().zip(pairing_left(st)).map(|((code, _), left)| (relay::hash(&relay::pair_token(code)), left.max(1)));
+        link.relay.allow(&phones, pair);
     }
 
     fn relay_event(self: &Arc<Self>, gen: u64, e: relay::Event) {
@@ -444,7 +460,10 @@ impl Bridge {
             let code = hex(&random(16));
             st.pairing = Some((code.clone(), Instant::now() + PAIR_FOR));
             self.sync_relay(&mut st);
-            let r = relay.map(|u| format!("&r={}", url_encode(&u))).unwrap_or_default();
+            // 중계 서버와 그 방 (방 이름은 맥 토큰에서: 폰이 맥 열쇠로 만들 수 없다)
+            let r = relay
+                .map(|u| format!("&r={}&m={}", url_encode(&u), relay::room(&relay::token(&st.private))))
+                .unwrap_or_default();
             format!("skein://pair?v=1&n={}&a={}&p={port}&k={}&c={code}{r}", url_encode(&mac_name()), addrs.join(","), hex(&st.public))
         };
         // QR이 만료되면 (폰을 등록하지 않았으면) 중계에서 내려온다
@@ -530,8 +549,16 @@ impl Bridge {
         let key = hex(key);
         if let Some(p) = st.saved.phones.iter_mut().find(|p| p.key == key) {
             p.last = now();
+            // 중계 토큰을 받기 전에 등록한 폰이면 지금 만든다
+            let fresh = p.relay_token.is_none();
+            if fresh {
+                p.relay_token = Some(hex(&random(32)));
+            }
             let p = p.clone();
             self.save(&st);
+            if fresh {
+                self.sync_allow(&st);
+            }
             return Ok(p);
         }
         let Some(code) = code else {
@@ -549,7 +576,14 @@ impl Bridge {
             c.close();
         }
         let name: String = name.chars().take(40).collect();
-        let p = Phone { id: hex(&random(4)), name: if name.trim().is_empty() { "폰".into() } else { name }, key, added: now(), last: now() };
+        let p = Phone {
+            id: hex(&random(4)),
+            name: if name.trim().is_empty() { "폰".into() } else { name },
+            key,
+            added: now(),
+            last: now(),
+            relay_token: Some(hex(&random(32))),
+        };
         st.saved.phones.push(p.clone());
         self.save(&st);
         self.sync_relay(&mut st);
@@ -560,9 +594,10 @@ impl Bridge {
     fn serve(self: Arc<Self>, wire: Arc<dyn Wire>) {
         let (private, relay) = {
             let st = self.state.lock_ok();
-            (st.private.clone(), st.saved.relay_url())
+            (st.private.clone(), st.saved.relay_url().map(|u| (u, relay::room(&relay::token(&st.private)))))
         };
-        let (noise, phone) = match handshake(&*wire, &private, relay.as_deref(), |key, hello| {
+        let relay = relay.as_ref().map(|(u, r)| (u.as_str(), r.as_str()));
+        let (noise, phone) = match handshake(&*wire, &private, relay, |key, hello| {
             self.admit(key, hello["name"].as_str().unwrap_or_default(), hello["code"].as_str())
         }) {
             Ok(v) => v,
@@ -1117,11 +1152,11 @@ fn write_frame(w: &mut impl Write, b: &[u8]) -> std::io::Result<()> {
 }
 
 /// Noise IK 응답 쪽. 첫 메시지의 내용(JSON: name, code)과 폰 공개 열쇠로 `admit`이 들일지 정한다. 거절해도 이유는 암호화해서 보낸다.
-/// 답에 중계 서버 주소를 넣어 폰이 다음부터 밖에서도 붙을 곳을 안다 (안 쓰면 null).
+/// 답에 중계 서버 주소 · 방 · 그 폰의 중계 토큰을 넣어 폰이 다음부터 밖에서도 붙을 곳을 안다 (안 쓰면 relay null).
 fn handshake(
     wire: &dyn Wire,
     private: &[u8],
-    relay: Option<&str>,
+    relay: Option<(&str, &str)>,
     admit: impl FnOnce(&[u8], &Value) -> Result<Phone, String>,
 ) -> Result<(snow::TransportState, Phone), String> {
     let e = |e: snow::Error| e.to_string();
@@ -1139,7 +1174,10 @@ fn handshake(
     let key = hs.get_remote_static().ok_or("폰 열쇠가 없어요")?.to_vec();
     let verdict = admit(&key, &hello);
     let reply = match &verdict {
-        Ok(p) => json!({ "ok": true, "mac": mac_name(), "phone": p.id, "relay": relay, "can": CAN }),
+        Ok(p) => json!({
+            "ok": true, "mac": mac_name(), "phone": p.id, "can": CAN,
+            "relay": relay.map(|r| r.0), "room": relay.map(|r| r.1), "token": relay.and(p.relay_token.as_deref()),
+        }),
         Err(err) => json!({ "ok": false, "error": err }),
     };
     let mut out = vec![0u8; MAX_MSG];
@@ -1266,6 +1304,20 @@ pub fn lan_addrs() -> Vec<String> {
         }
     }
     seen
+}
+
+/// 중계 서버 주소로 받을 것: wss:// 이거나, 이 맥 안의 시험 서버(ws://127.0.0.1 · localhost · [::1])
+fn relay_url_ok(u: &str) -> bool {
+    if u.contains(char::is_whitespace) {
+        return false;
+    }
+    if u.starts_with("wss://") {
+        return u.len() > "wss://".len();
+    }
+    let Some(rest) = u.strip_prefix("ws://") else { return false };
+    let host = rest.split(['/', '?']).next().unwrap_or_default();
+    let host = if host.starts_with('[') { host.split(']').next().map(|h| &h[1..]).unwrap_or_default() } else { host.split(':').next().unwrap_or_default() };
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
 /// QR이 살아 있으면 남은 시간 (초)
@@ -1463,6 +1515,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let b = Bridge::new(dir.clone(), |_| {}, || {});
         assert!(b.set_relay(Some("http://x".into())).is_err());
+        // 암호화 안 된 ws://는 이 맥 안의 시험 서버만 (밖이면 맥 토큰이 그대로 보인다)
+        assert!(b.set_relay(Some("ws://relay.example.com".into())).is_err());
+        assert!(b.set_relay(Some("ws://127.0.0.1.example.com:8787".into())).is_err());
+        assert!(b.set_relay(Some("ws://127.0.0.1:8787".into())).is_ok());
+        assert!(b.set_relay(Some("ws://localhost:8787/".into())).is_ok());
+        assert!(b.set_relay(Some("ws://[::1]:8787".into())).is_ok());
+        assert!(b.set_relay(Some("wss://".into())).is_err());
         let st = b.set_relay(Some(String::new())).unwrap();
         assert!(!st.relay.on && !st.relay.running);
         let st = b.set_relay(Some("wss://relay.example.com/".into())).unwrap();

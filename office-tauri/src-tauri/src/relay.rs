@@ -9,6 +9,7 @@
 //! - 보내기: 맥 → 폰 메시지는 앞 4바이트에 세션 번호를 붙인다. 보내는 중인 양이 `IN_FLIGHT`를 넘으면 기다려서
 //!   폰이 느리면 브리지의 출력 줄이 차고 붙기를 끊는다 (같은 Wi-Fi의 TCP와 같다).
 //! - 끊기면 1 · 2 · 5 · 10 · 30 · 60초 뒤에 다시 (서버에 한 번 붙었다 끊기면 처음부터).
+//! - 서버가 받아 줄 폰(등록한 폰의 토큰 해시 · 살아 있는 QR의 등록 토큰 해시)을 `allow`로 쥐고, 붙을 때마다와 바뀔 때 보낸다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
@@ -73,6 +74,10 @@ pub struct Relay {
     task: Mutex<Option<Arc<Task>>>,
     /// 보내는 중인 바이트 (완료 블록이 뺀다)
     flight: Arc<(Mutex<usize>, Condvar)>,
+    /// 서버에 알릴 받아 줄 폰 (allow 메시지 글). 붙을 때마다 다시 보낸다
+    allow: Mutex<Option<String>>,
+    /// 서버의 hello를 받았다 (지금 보내면 서버가 받는다)
+    up: AtomicBool,
 }
 
 impl Relay {
@@ -83,9 +88,11 @@ impl Relay {
             nap: (Mutex::new(()), Condvar::new()),
             task: Mutex::new(None),
             flight: Arc::new((Mutex::new(0), Condvar::new())),
+            allow: Mutex::new(None),
+            up: AtomicBool::new(false),
         });
         let me = r.clone();
-        let full = format!("{}/v1/{room}?side=mac", url.trim_end_matches('/'));
+        let full = format!("{}/v2/{room}?side=mac", url.trim_end_matches('/'));
         let token = token.to_string();
         let _ = std::thread::Builder::new().name("skein-relay".into()).spawn(move || me.run(&full, &token, &on));
         r
@@ -140,6 +147,21 @@ impl Relay {
         Ok(())
     }
 
+    /// 서버가 받아 줄 폰: 등록한 폰들의 토큰 해시와 (QR이 살아 있으면) 등록 토큰 해시 · 남은 초.
+    /// 그 밖의 폰은 서버가 방에 들이지 않는다 (방 이름은 QR에 있어서 남도 알 수 있다)
+    pub fn allow(&self, phones: &[String], pair: Option<(String, u64)>) {
+        let msg = serde_json::json!({
+            "t": "allow", "phones": phones, "pair": pair.map(|(h, left)| serde_json::json!({ "h": h, "left": left })),
+        })
+        .to_string();
+        *self.allow.lock_ok() = Some(msg.clone());
+        if self.up.load(Ordering::SeqCst) {
+            if let Some(t) = self.task.lock_ok().clone() {
+                text(&t, &msg);
+            }
+        }
+    }
+
     /// 그 세션의 폰을 끊어 달라고 한다
     pub fn kick(&self, s: u32) {
         if let Some(t) = self.task.lock_ok().clone() {
@@ -161,6 +183,7 @@ impl Relay {
         let mut fails = 0usize;
         while !self.stop.load(Ordering::SeqCst) {
             let why = self.once(&session, url, token, on, &mut fails);
+            self.up.store(false, Ordering::SeqCst);
             *self.task.lock_ok() = None;
             if self.stop.load(Ordering::SeqCst) {
                 break;
@@ -231,6 +254,11 @@ impl Relay {
                         "hello" => {
                             up = true;
                             *fails = 0;
+                            // 폰이 들어오기 전에 받아 줄 폰부터 알린다
+                            if let Some(a) = self.allow.lock_ok().clone() {
+                                text(&task, &a);
+                            }
+                            self.up.store(true, Ordering::SeqCst);
                             on(Event::Up);
                         }
                         "open" => on(Event::Open(s)),
@@ -282,22 +310,37 @@ fn refused(task: &Task) -> Option<String> {
     let code = res.downcast::<NSHTTPURLResponse>().ok()?.statusCode();
     Some(match code {
         101 => return None,
-        403 => "다른 맥이 이 중계 방을 쓰고 있어요".into(),
-        404 => "중계 서버 주소가 맞지 않아요 (Skein 중계 서버가 아니에요)".into(),
+        403 => "이 맥은 이 중계 서버를 쓸 수 없어요 (서버의 허락된 맥 목록에 없어요)".into(),
+        404 => "중계 서버 주소가 맞지 않아요 (Skein 중계 서버가 아니거나 예전 판이에요)".into(),
         c => format!("중계 서버가 받지 않았어요 (HTTP {c})"),
     })
 }
 
-/// 방 이름: 맥 공개 열쇠에서 (폰도 QR로 받은 열쇠로 같은 것을 만든다)
-pub fn room(public: &[u8]) -> String {
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
-    h.update(b"skein-room/1");
-    h.update(public);
-    crate::mobile::hex(&h.finalize()[..16])
+    for p in parts {
+        h.update(p);
+    }
+    h.finalize().into()
 }
 
-/// 맥 자리 토큰: 맥 비밀 열쇠에서 (서버는 처음 붙은 맥의 토큰만 받는다)
+/// 방 이름: 맥 토큰에서 (서버도 같은 것을 만들어 맞춰 본다. 폰은 QR · 악수 답으로 받는다)
+pub fn room(token: &str) -> String {
+    crate::mobile::hex(&sha256(&[b"skein-room/2", token.as_bytes()])[..16])
+}
+
+/// 서버에 알리는 토큰 해시 (서버는 토큰 글의 SHA-256만 쥔다)
+pub fn hash(token: &str) -> String {
+    crate::mobile::hex(&sha256(&[token.as_bytes()]))
+}
+
+/// QR이 살아 있는 동안 폰이 내는 등록 토큰: QR의 한 번 쓰는 코드에서 (폰 `link.dart`의 pairToken과 같다)
+pub fn pair_token(code: &str) -> String {
+    crate::mobile::hex(&sha256(&[b"skein-relay-pair/1", code.as_bytes()]))
+}
+
+/// 맥 토큰: 맥 비밀 열쇠에서 (서버는 이 토큰의 해시가 허락된 맥 목록(ALLOWED_MACS)에 있어야 받는다)
 pub fn token(private: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -311,11 +354,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn makes_room_names_from_the_key() {
-        // 폰(link.dart의 relayRoom)도 같은 값을 만든다: 시험 값은 mobile/test/bridge_test.dart에도
-        assert_eq!(room(&[0u8; 32]), "a8f92123e48473f2d47d4ef3c361c000");
-        assert_eq!(token(&[0u8; 32]).len(), 64);
-        assert_ne!(room(&[1u8; 32]), room(&[0u8; 32]));
+    fn makes_room_names_and_tokens() {
+        let t = token(&[0u8; 32]);
+        assert_eq!(t.len(), 64);
+        assert_eq!(room(&t).len(), 32);
+        assert_ne!(room(&token(&[1u8; 32])), room(&t));
+        // 폰(link.dart의 pairToken)도 같은 값을 만든다: 시험 값은 mobile/test/bridge_test.dart에도
+        assert_eq!(pair_token("00ff"), "bf076e694197f5cb8aeb5cd80992b0a34fcb17d7e15ca97fb0efe76b585df83c");
+        assert_eq!(hash("ab").len(), 64);
     }
 
     /// 진짜 중계 서버로 (relay 폴더에서 `npm run dev`): 붙기 · 폰 흉내는 Node 시험이 맡고 여기는 맥 쪽 붙기 · 끊기만.
@@ -325,7 +371,7 @@ mod tests {
     fn connects_to_a_real_relay() {
         let url = std::env::var("SKEIN_RELAY").expect("SKEIN_RELAY");
         let (tx, rx) = mpsc::channel();
-        let r = Relay::start(&url, &room(&[7u8; 32]), &token(&[7u8; 32]), move |e| {
+        let r = Relay::start(&url, &room(&token(&[7u8; 32])), &token(&[7u8; 32]), move |e| {
             let _ = tx.send(format!("{e:?}"));
         });
         let t = Instant::now();
