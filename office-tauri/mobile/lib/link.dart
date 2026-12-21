@@ -21,7 +21,15 @@ const _relayAfter = Duration(milliseconds: 700);
 
 /// QR로 받은 맥
 class MacInfo {
-  MacInfo({required this.name, required this.key, required this.addrs, required this.port, this.relay});
+  MacInfo({
+    required this.name,
+    required this.key,
+    required this.addrs,
+    required this.port,
+    this.relay,
+    this.room,
+    this.token,
+  });
 
   final String name;
 
@@ -33,7 +41,21 @@ class MacInfo {
   /// 중계 서버: null = 기본(`defaultRelay`), 빈 글 = 맥이 중계를 안 씀
   String? relay;
 
-  Map<String, dynamic> toJson() => {'name': name, 'key': key, 'addrs': addrs, 'port': port, 'relay': ?relay};
+  /// 중계 서버의 이 맥 방 (맥 토큰에서 만든 32글자: QR과 악수 답으로 받는다. 2026-12-21 전에 등록했으면 없다)
+  String? room;
+
+  /// 중계 서버에 내는 이 폰의 토큰 (맥이 악수 답으로 준다. 없으면 같은 Wi-Fi에서 한 번 붙거나 QR을 다시 찍어야 밖에서 붙는다)
+  String? token;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'key': key,
+    'addrs': addrs,
+    'port': port,
+    'relay': ?relay,
+    'room': ?room,
+    'token': ?token,
+  };
 
   factory MacInfo.fromJson(Map<String, dynamic> j) => MacInfo(
     name: j['name'] as String? ?? 'Mac',
@@ -41,9 +63,12 @@ class MacInfo {
     addrs: (j['addrs'] as List? ?? const []).cast<String>(),
     port: j['port'] as int? ?? 0,
     relay: j['relay'] as String?,
+    room: j['room'] as String?,
+    token: j['token'] as String?,
   );
 
-  /// `skein://pair?v=1&n=<맥 이름>&a=<주소,주소>&p=<포트>&k=<공개 열쇠>&c=<한 번 쓰는 코드>&r=<중계 서버>` → (맥, 코드)
+  /// `skein://pair?v=1&n=<맥 이름>&a=<주소,주소>&p=<포트>&k=<공개 열쇠>&c=<한 번 쓰는 코드>&r=<중계 서버>&m=<중계 방>` → (맥, 코드).
+  /// 중계 서버 주소가 wss://(이 기기 안의 시험 서버만 ws://)가 아니면 버린다
   static (MacInfo, String)? parseQr(String text) {
     final uri = Uri.tryParse(text.trim());
     if (uri == null || uri.scheme != 'skein' || uri.host != 'pair') return null;
@@ -53,14 +78,35 @@ class MacInfo {
     final code = q['c'] ?? '';
     if (key.length != 64 || port == 0 || code.isEmpty) return null;
     final addrs = (q['a'] ?? '').split(',').where((a) => a.isNotEmpty).toList();
-    return (MacInfo(name: q['n'] ?? 'Mac', key: key, addrs: addrs, port: port, relay: q['r']), code);
+    final relay = q['r'];
+    final room = q['m'];
+    return (
+      MacInfo(
+        name: q['n'] ?? 'Mac',
+        key: key,
+        addrs: addrs,
+        port: port,
+        relay: relay == null || relay.isEmpty || relayUrlOk(relay) ? relay : '',
+        room: room != null && RegExp(r'^[0-9a-f]{32}$').hasMatch(room) ? room : null,
+      ),
+      code,
+    );
   }
 }
 
-/// 중계 서버의 방 이름: 맥 공개 열쇠에서 (맥 `relay.rs`의 room과 같다)
-Future<String> relayRoom(String macKey) async {
-  final h = await Sha256().hash([...utf8.encode('skein-room/1'), ...unhex(macKey)]);
-  return hex(h.bytes.sublist(0, 16));
+/// 중계 서버 주소로 받을 것: wss://, 또는 이 기기 안의 시험 서버 ws://127.0.0.1 · localhost · [::1] (맥 `mobile.rs`의 relay_url_ok와 같다).
+/// 암호화 안 된 ws://로 밖에 붙으면 토큰이 그대로 보인다
+bool relayUrlOk(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty || url.contains(RegExp(r'\s'))) return false;
+  if (u.scheme == 'wss') return true;
+  return u.scheme == 'ws' && const {'127.0.0.1', 'localhost', '::1'}.contains(u.host);
+}
+
+/// QR이 살아 있는 동안 중계 서버에 내는 등록 토큰: QR의 한 번 쓰는 코드에서 (맥 `relay.rs`의 pair_token과 같다)
+Future<String> pairToken(String code) async {
+  final h = await Sha256().hash(utf8.encode('skein-relay-pair/1$code'));
+  return hex(h.bytes);
 }
 
 /// 키퍼의 자리 하나 (에이전트나 터미널)
@@ -113,6 +159,9 @@ class Link extends ChangeNotifier {
 
   /// 지금 중계 서버로 붙어 있다 (밖에서)
   bool relayed = false;
+
+  /// 지금 등록 중이면 QR의 코드 (중계 서버에 등록 토큰으로 낸다)
+  String? _code;
 
   /// 이 맥의 브리지가 아는 것 (악수 답의 `can`: chat · choices · put, 2026-12-17). 예전 맥은 비어 있어서 예전 화면만 쓴다
   Set<String> can = const {};
@@ -237,11 +286,21 @@ class Link extends ChangeNotifier {
   }
 
   /// 중계 서버의 이 맥 방에 폰으로 붙는다. 맥이 거기 있으면 (서버의 ok) 줄을 돌려준다.
+  /// 토큰은 등록 중이면 QR 코드에서 만든 등록 토큰, 아니면 맥이 준 이 폰의 토큰. 서버는 맥이 알려 준 토큰만 받는다
   Future<_Pipe?> _dialRelay(String url) async {
     _RelayPipe? p;
+    final room = mac.room;
+    final code = _code;
+    final token = code != null ? await pairToken(code) : mac.token;
+    if (room == null || token == null || !relayUrlOk(url)) {
+      _relayMiss = _RelayMiss.noToken;
+      return null;
+    }
     try {
-      final room = await relayRoom(mac.key);
-      final ws = await WebSocket.connect('$url/v1/$room?side=phone').timeout(const Duration(seconds: 8));
+      final ws = await WebSocket.connect(
+        '$url/v2/$room?side=phone',
+        headers: {'x-skein-token': token},
+      ).timeout(const Duration(seconds: 8));
       ws.pingInterval = const Duration(seconds: 20);
       p = _RelayPipe(ws);
       switch (await p.first.timeout(const Duration(seconds: 5))) {
@@ -254,6 +313,8 @@ class Link extends ChangeNotifier {
         default:
           _relayMiss = _RelayMiss.offline;
       }
+    } on WebSocketException catch (e) {
+      _relayMiss = e.httpStatusCode == 403 ? _RelayMiss.refused : _RelayMiss.offline;
     } catch (_) {
       _relayMiss = _RelayMiss.offline;
     }
@@ -283,6 +344,7 @@ class Link extends ChangeNotifier {
   }
 
   Future<String?> _connect({String? code}) async {
+    _code = code;
     state = LinkState.connecting;
     error = null;
     notifyListeners();
@@ -313,13 +375,26 @@ class Link extends ChangeNotifier {
         return _fail(r['error'] as String? ?? '맥이 받아 주지 않았어요');
       }
       can = (r['can'] as List? ?? const []).whereType<String>().toSet();
-      // 맥이 쓰는 중계 서버를 기억한다 (null = 맥이 중계를 안 씀)
+      // 맥이 쓰는 중계 서버 · 방 · 이 폰의 토큰을 기억한다 (relay null = 맥이 중계를 안 씀)
       if (r.containsKey('relay')) {
-        final relay = r['relay'] as String? ?? '';
+        var relay = r['relay'] as String? ?? '';
+        if (relay.isNotEmpty && !relayUrlOk(relay)) relay = '';
+        final room = r['room'] as String?;
+        final token = r['token'] as String?;
+        var moved = false;
         if (relay != (mac.relay ?? defaultRelay)) {
           mac.relay = relay;
-          onMacMoved?.call(mac);
+          moved = true;
         }
+        if (room != null && room != mac.room && RegExp(r'^[0-9a-f]{32}$').hasMatch(room)) {
+          mac.room = room;
+          moved = true;
+        }
+        if (token != null && token != mac.token && RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
+          mac.token = token;
+          moved = true;
+        }
+        if (moved) onMacMoved?.call(mac);
       }
       _send = send;
       _recv = recv;
@@ -356,6 +431,11 @@ class Link extends ChangeNotifier {
             '맥이 잠자기 중은 아닌지 봐 주세요';
       case _RelayMiss.full:
         return '오늘 중계 서버로 넘길 수 있는 양을 다 썼어요. 맥과 같은 Wi-Fi에서는 그대로 붙어요';
+      case _RelayMiss.refused when _miss != _Miss.blocked:
+        return '중계 서버가 이 폰을 받지 않았어요. 맥과 같은 Wi-Fi에서 한 번 붙거나, Skein 설정 › 폰 연결에서 QR을 다시 띄워 찍어 주세요';
+      case _RelayMiss.noToken when _miss != _Miss.blocked && _miss != _Miss.refused:
+        return '밖에서 붙으려면 맥과 같은 Wi-Fi에서 한 번 붙어야 해요 (Skein이 새 판이 되며 바뀌었어요). '
+            '아니면 Skein 설정 › 폰 연결에서 QR을 다시 띄워 찍어 주세요';
       case _RelayMiss.offline when _miss != _Miss.blocked:
         return '맥(${mac.name})을 찾지 못했어요. 폰이 인터넷에 연결돼 있는지 봐 주세요';
       default:
@@ -741,6 +821,12 @@ enum _RelayMiss {
 
   /// 서버에 못 닿음 (인터넷이 없거나 주소가 틀림)
   offline,
+
+  /// 서버가 이 폰의 토큰을 받지 않음 (맥이 등록을 지웠거나 QR 시간이 지남)
+  refused,
+
+  /// 방 이름이나 토큰을 아직 못 받음 (새 판 전에 등록한 폰: 같은 Wi-Fi에서 한 번 붙으면 받는다)
+  noToken,
 }
 
 /// 같은 Wi-Fi로 맥에 못 닿은 까닭

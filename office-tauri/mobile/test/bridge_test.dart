@@ -183,15 +183,23 @@ void main() {
     timeout: const Timeout(Duration(seconds: 90)),
   );
 
-  test('중계 서버에 맥이 없으면 Wi-Fi 말고 그 까닭을 말한다', () async {
+  test('맥이 알려 주지 않은 폰은 중계 서버가 받지 않고 그 까닭을 말한다', () async {
     final key = hex((await (await X25519().newKeyPair()).extractPublicKey()).bytes);
-    final mac = MacInfo(name: '시험 맥', key: key, addrs: [], port: 1, relay: relayUrl);
+    final room = hex((await (await X25519().newKeyPair()).extractPublicKey()).bytes.sublist(0, 16));
+    final mac = MacInfo(name: '시험 맥', key: key, addrs: [], port: 1, relay: relayUrl, room: room);
     final link = Link(mac: mac, me: await X25519().newKeyPair(), phoneName: '시험 폰');
     final err = await link.start(code: 'ff');
     link.dispose();
-    expect(err, contains('기다리고 있지 않아요'));
-    expect(err, isNot(contains('Wi-Fi')));
+    expect(err, contains('중계 서버가 이 폰을 받지 않았어요'));
   }, skip: relayUrl == null ? 'SKEIN_RELAY(relay 폴더에서 npm run dev)를 주면 돈다' : null);
+
+  test('방 이름 · 토큰을 아직 못 받은 폰은 같은 Wi-Fi에서 한 번 붙으라고 말한다', () async {
+    final mac = MacInfo(name: '시험 맥', key: '00' * 32, addrs: [], port: 1, relay: 'wss://r.example.com');
+    final link = Link(mac: mac, me: await X25519().newKeyPair(), phoneName: '시험 폰');
+    final err = await link.start();
+    link.dispose();
+    expect(err, contains('같은 Wi-Fi에서 한 번 붙어야'));
+  });
 
   test('메시지 하나에 안 들어가 조각(2 … 3)으로 온 JSON을 이어 붙인다', () async {
     final mac = MacInfo(name: '시험 맥', key: '00' * 32, addrs: [], port: 1, relay: '');
@@ -219,8 +227,18 @@ void main() {
     link.dispose();
   });
 
-  test('중계 방 이름은 맥(relay.rs)과 같다', () async {
-    expect(await relayRoom('00' * 32), 'a8f92123e48473f2d47d4ef3c361c000');
+  test('중계 등록 토큰은 맥(relay.rs의 pair_token)과 같다', () async {
+    expect(await pairToken('00ff'), 'bf076e694197f5cb8aeb5cd80992b0a34fcb17d7e15ca97fb0efe76b585df83c');
+  });
+
+  test('중계 서버 주소는 wss://만 (ws://는 이 기기 안의 시험 서버만)', () {
+    expect(relayUrlOk('wss://r.example.com'), isTrue);
+    expect(relayUrlOk('ws://127.0.0.1:8787'), isTrue);
+    expect(relayUrlOk('ws://localhost:8787'), isTrue);
+    expect(relayUrlOk('ws://r.example.com'), isFalse);
+    expect(relayUrlOk('ws://127.0.0.1.example.com'), isFalse);
+    expect(relayUrlOk('https://r.example.com'), isFalse);
+    expect(relayUrlOk('wss://'), isFalse);
   });
 
   test('맥에 닿았는데 Skein이 안 기다리면 Wi-Fi 말고 그 까닭을 말한다', () async {
@@ -239,11 +257,17 @@ void main() {
   test('QR 글을 읽는다', () {
     final k = 'ab' * 32;
     final (mac, code) = MacInfo.parseQr(
-      'skein://pair?v=1&n=sun%EC%9D%98%20Mac&a=192.168.0.5,10.0.0.2&p=47821&k=$k&c=00ff&r=wss%3A%2F%2Fr.example.com',
+      'skein://pair?v=1&n=sun%EC%9D%98%20Mac&a=192.168.0.5,10.0.0.2&p=47821&k=$k&c=00ff&r=wss%3A%2F%2Fr.example.com&m=${'cd' * 16}',
     )!;
     expect(mac.name, 'sun의 Mac');
     expect(mac.relay, 'wss://r.example.com');
-    expect(MacInfo.fromJson(mac.toJson()).relay, 'wss://r.example.com');
+    expect(mac.room, 'cd' * 16);
+    mac.token = 'ef' * 32;
+    final back = MacInfo.fromJson(mac.toJson());
+    expect((back.relay, back.room, back.token), ('wss://r.example.com', 'cd' * 16, 'ef' * 32));
+    // 밖의 ws:// 중계 서버는 버린다 (토큰이 그대로 보인다), 이상한 방 이름도
+    final plain = MacInfo.parseQr('skein://pair?v=1&p=1&k=$k&c=1&r=ws%3A%2F%2Fevil.example.com&m=xyz')!.$1;
+    expect((plain.relay, plain.room), ('', null));
     // 중계 전에 등록한 맥 (r 없음) = 기본 중계 서버
     expect(MacInfo.parseQr('skein://pair?v=1&p=1&k=$k&c=1')!.$1.relay, isNull);
     expect(mac.addrs, ['192.168.0.5', '10.0.0.2']);
