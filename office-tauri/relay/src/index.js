@@ -5,8 +5,9 @@
 //   (127.0.0.1 · localhost의 wrangler dev만 ws). 2026-12-21 「보안 문제 전부 고쳐줘」로 v1에서 바꿨다 (v1은 410):
 //   - 맥 토큰 = SHA-256("skein-relay-token/1" + 맥 비밀 열쇠), 방 = SHA-256("skein-room/2" + 맥 토큰 글)의 앞 16바이트 (32글자).
 //     방 이름이 맥 토큰에서 나오니 그 토큰을 가진 맥만 그 방의 맥이 된다 (v1은 처음 붙은 맥이 방을 차지해서 먼저 붙으면 뺏을 수 있었다).
-//   - 맥은 비밀 값 ALLOWED_MACS(맥 토큰의 SHA-256, 쉼표로 여럿)에 있어야 한다 (`npx wrangler secret put ALLOWED_MACS`).
-//     없으면 아무 맥도 못 붙는다 (아무나 방을 만들어 무료 한도를 쓰지 못하게). wrangler dev(127.0.0.1)에서는 안 본다.
+//   - 맥은 허락 목록에 있어야 한다: 비밀 값 ALLOWED_MACS(맥 토큰의 SHA-256, 쉼표로 여럿)나 ALLOWED_MAC_<아무 글>(값 하나, 맥마다 따로:
+//     Skein의 「내 중계 서버 만들기」가 넣는다. 비밀 값은 다시 읽을 수 없어 목록에 덧붙일 수 없어서). 없으면 아무 맥도 못 붙는다
+//     (아무나 방을 만들어 무료 한도를 쓰지 못하게). wrangler dev(127.0.0.1)에서는 안 본다.
 //   - 폰 토큰 = 맥이 폰을 등록할 때 만들어 암호 악수의 답으로 준 32바이트, 또는 QR이 살아 있는 동안만
 //     SHA-256("skein-relay-pair/1" + QR의 한 번 쓰는 코드). 맥이 allow로 알려 준 것(해시)만 받는다
 //     (v1은 방 이름만 알면 아무나 폰으로 붙어 진짜 폰을 끊거나 하루 한도를 쓸 수 있었다. 방 이름은 QR에 있다).
@@ -47,7 +48,10 @@ export default {
     if (!HASH.test(token)) return new Response("token\n", { status: 403 });
     if (side === "mac") {
       if ((await sha256("skein-room/2" + token)).slice(0, 32) !== m[1]) return new Response("room\n", { status: 403 });
-      const allowed = (env.ALLOWED_MACS ?? "").split(",").map((s) => s.trim());
+      const allowed = [
+        ...(env.ALLOWED_MACS ?? "").split(","),
+        ...Object.entries(env).flatMap(([k, v]) => (k.startsWith("ALLOWED_MAC_") && typeof v === "string" ? [v] : [])),
+      ].map((s) => s.trim());
       if (!local && !allowed.includes(await sha256(token))) return new Response("mac not allowed\n", { status: 403 });
     }
     return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
