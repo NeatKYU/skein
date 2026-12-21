@@ -1,7 +1,11 @@
 #!/bin/sh
 # Skein 판 올리기 (2026-12-14 「마이너, 메이저 업데이트가 될 때마다 알아서 버전관리」).
 #
-#   sh scripts/release.sh <major|minor|patch> [--why "<까닭>"] [--dry-run]
+#   sh scripts/release.sh <minor|patch> [--why "<까닭>"] [--dry-run]
+#   sh scripts/release.sh major --allow-major ...   첫 자리(메이저)는 사용자가 허락했을 때만
+#
+# 2026-12-21 「정식출시 안 했으니까 0.x.x · 맨 앞 버전은 나의 허락을 맡고」: 정식 출시 전에는 0.x를 지킨다.
+# 쓰던 것이 깨지는 변경도 새 기능도 가운데(minor), 고침은 끝(patch). 첫 자리는 사용자가 허락했을 때만 --allow-major로.
 #
 # 판이 적힌 다섯 곳(package.json · package-lock.json · tauri.conf.json · Cargo.toml · Cargo.lock)을 같이 올리고
 # 「Skein X.Y.Z」 커밋과 `skein-vX.Y.Z` 태그(메시지 = 지난 태그 뒤로 이 판에 든 커밋 제목)를 단다. 푸시는 하지 않는다.
@@ -13,17 +17,24 @@ level="${1:-}"
 shift || true
 why=""
 dry=0
+allow_major=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --why) why="${2:-}"; shift 2 ;;
     --dry-run) dry=1; shift ;;
+    --allow-major) allow_major=1; shift ;;
     *) echo "모르는 값: $1" >&2; exit 2 ;;
   esac
 done
 case "$level" in
   major|minor|patch) ;;
-  *) echo "쓰는 법: sh scripts/release.sh <major|minor|patch> [--why \"<까닭>\"] [--dry-run]" >&2; exit 2 ;;
+  *) echo "쓰는 법: sh scripts/release.sh <minor|patch> [--why \"<까닭>\"] [--dry-run]" >&2; exit 2 ;;
 esac
+if [ "$level" = major ] && [ "$allow_major" != 1 ]; then
+  echo "첫 자리(메이저)는 사용자 허락을 받고 올려요. 허락을 받았으면 --allow-major를 붙여 주세요." >&2
+  echo "정식 출시 전에는 쓰던 것이 깨지는 변경도 minor예요 (0.x를 지켜요)." >&2
+  exit 2
+fi
 
 cd "$(dirname "$0")/.."
 repo="$(git rev-parse --show-toplevel)"
