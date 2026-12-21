@@ -844,12 +844,17 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     agent_send: cmd === "agent_send" && mockTerm.delete(String(args?.pane ?? "")) ? null : null,
     agent_stop: null,
     // 허락 창 보기 (채팅 보기의 허락 카드): Claude Code 2.1.351의 Bash 허락 창 그대로
-    agent_choices: [
-      { n: 1, text: "Yes", on: true },
-      { n: 2, text: "Yes, and always allow access to /Users/sun/dev/client/Sun-Onboarding from this project", on: false },
-      { n: 3, text: "Yes, and switch to auto mode · auto mode handles these prompts for you", on: false },
-      { n: 4, text: "No", on: false },
-    ],
+    agent_choices: {
+      choices: [
+        { n: 1, text: "Yes", on: true },
+        { n: 2, text: "Yes, and always allow access to /Users/sun/dev/client/Sun-Onboarding from this project", on: false },
+        { n: 3, text: "Yes, and switch to auto mode · auto mode handles these prompts for you", on: false },
+        { n: 4, text: "No", on: false },
+      ],
+      asked: { text: "flutter build ios --release --no-codesign", mono: true },
+      free: null,
+      multi: false,
+    },
     agent_answer: null,
     // 터미널 입력칸 (채팅 ↔ 터미널 쓰던 글 옮기기): 넣은 글을 기억했다가 돌려준다
     agent_draft: { text: mockTerm.get(String(args?.pane ?? "")) ?? "", rows: 1, pasted: false },

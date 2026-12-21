@@ -18,7 +18,7 @@ import { onDrop } from "./drops";
 import { ArrowUp, ChevronDown, ChevronRight, StopSquare } from "./icons";
 import type { Desk, FileRef } from "./types";
 
-type Tool = { name: string; group: string; target: string; add: number; del: number; done: boolean; failed: boolean };
+type Tool = { name: string; group: string; target: string; cmd?: string; add: number; del: number; done: boolean; failed: boolean };
 type Item =
   | { kind: "me"; text: string; time: number }
   | { kind: "ai"; text: string; time: number }
@@ -27,6 +27,8 @@ type Item =
 type Chat = { found: boolean; epoch: number; from: number; items: Item[]; start: number };
 /** 허락 · 고르기 창의 보기 하나 (`prompt::Choice`) */
 type Choice = { n: number; text: string; on: boolean };
+/** 떠 있는 허락 · 고르는 창 (`prompt.rs`의 Window): 보기들과 무엇을 묻는지 (`what` = 명령이 아닌 일의 이름) */
+type Ask = { choices: Choice[]; asked: { what?: string; text: string; mono: boolean }; free: number | null; multi: boolean };
 type Older = { items: Item[]; start: number };
 
 type Props = {
@@ -58,8 +60,9 @@ function choiceLabel(c: Choice): { label: string; kind: "yes" | "always" | "no" 
   const t = c.text;
   if (/^yes(, proceed)?( \(y\))?$/i.test(t)) return { label: "허락", kind: "yes" };
   if (/^no( \(esc\))?$|^no, and tell (claude|codex)/i.test(t)) return { label: "거절하고 말하기", kind: "no" };
-  if (/^yes, allow all edits/i.test(t)) return { label: "이번 대화에서 고치기 모두 허락", kind: "always" };
+  if (/^yes, allow all edits|^yes, and switch to accept edits/i.test(t)) return { label: "이번 대화에서 고치기 모두 허락", kind: "always" };
   if (/^yes, and always allow access to/i.test(t)) return { label: "이 폴더는 늘 허락", kind: "always" };
+  if (/^yes, allow reading from/i.test(t)) return { label: "이번 대화에서 이 폴더 읽기 허락", kind: "always" };
   if (/^yes, and don'?t ask again/i.test(t)) return { label: /command/i.test(t) ? "이 명령은 다시 묻지 않기" : "다시 묻지 않기", kind: "always" };
   if (/^yes, and switch to auto mode/i.test(t)) return { label: "허락하고 자동 모드로", kind: "always" };
   return { label: t, kind: "other" };
@@ -327,18 +330,20 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
     return () => window.clearInterval(t);
   }, [load, lead.status, lead.session, working, blocked]);
 
-  // 허락 창의 보기 (P1): 허락을 기다리는 동안 화면에서 읽는다 (창이 그려지기 전이면 빈 목록이라 1.5초마다 다시, 창이 가려지면 건너뛴다)
-  const [choices, setChoices] = useState<Choice[]>([]);
+  // 허락 창 (P1): 허락을 기다리는 동안 화면에서 읽는다 (창이 그려지기 전이면 없음이라 1.5초마다 다시, 창이 가려지면 건너뛴다)
+  const [ask, setAsk] = useState<Ask | null>(null);
+  // 여럿 고르는 창과 글을 직접 쓰는 보기는 단추 하나로 답할 수 없다: 터미널에서
+  const choices = !ask || ask.multi ? [] : ask.choices.filter((c) => c.n !== ask.free);
   const [answering, setAnswering] = useState(false);
   const lookChoices = useCallback(
     () =>
-      void call<Choice[]>("agent_choices", { pane })
-        .then((c) => alive.current && setChoices((old) => (JSON.stringify(old) === JSON.stringify(c) ? old : c)))
+      void call<Ask | null>("agent_choices", { pane })
+        .then((c) => alive.current && setAsk((old) => (JSON.stringify(old) === JSON.stringify(c) ? old : c)))
         .catch(() => {}),
     [pane],
   );
   useEffect(() => {
-    setChoices([]);
+    setAsk(null);
     if (!blocked) return;
     lookChoices();
     const t = window.setInterval(() => document.hidden || lookChoices(), 1500);
@@ -358,7 +363,7 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
     try {
       await call("agent_answer", c ? { pane, n: c.n, text: c.text } : { pane, n: null, text: null });
       if (!c) talkNext.current = true;
-      setChoices([]);
+      setAsk(null);
       window.setTimeout(() => void load(), 400);
     } catch (e) {
       setError(String(e));
@@ -499,6 +504,11 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
   }, [all]);
   const pending = lastTools.filter((t) => !t.done);
   const current = pending[pending.length - 1];
+  // 허락할 것은 창에 뜬 글 그대로 (대화 기록의 대상은 Claude가 붙인 설명이라 명령이 안 보인다). 창에서 못 읽으면(Codex) 대화 기록
+  const asking = ask?.asked.text ? [ask.asked.what, ask.asked.text] : [current?.name, current?.cmd || current?.target];
+  const askText = asking.filter(Boolean).join(" · ");
+  // 명령 · 파일은 고정폭, Claude가 묻는 말은 보통 글씨
+  const askMono = !ask?.asked.text || ask.asked.mono;
   const since = useMemo(() => {
     for (let i = all.length - 1; i >= 0; i--) if (all[i].kind === "me") return all[i].time;
     return 0;
@@ -684,12 +694,7 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
             <span className="sd blocked" />
             <b>허락을 기다려요</b>
           </div>
-          {current && (
-            <div className="cv-ask-cmd" title={current.target}>
-              {current.name}
-              {current.target ? ` · ${current.target}` : ""}
-            </div>
-          )}
+          {askText && <div className={askMono ? "cv-ask-cmd mono" : "cv-ask-cmd"}>{askText}</div>}
           <div className="cv-ask-foot">
             {choices.length === 0 && <span>터미널에서 답해요</span>}
             {choices.map((c) => {

@@ -32,6 +32,8 @@ const BIG_LINE: usize = 256 * 1024;
 const MAX_FOLLOWED: usize = 16;
 /// 답 한 덩어리의 글자 수 상한 (넘으면 끝만 남긴다)
 const MAX_TEXT: usize = 40_000;
+/// 돌리는 명령(`Tool.cmd`)의 글자 수 상한
+const MAX_CMD: usize = 4_000;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -51,7 +53,7 @@ pub enum Item {
     Note { text: String, time: i64 },
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct Tool {
     pub name: String,
     /// read | write | shell | web | agent | mcp | other (`activity.rs`의 `describe`와 같다)
@@ -64,6 +66,10 @@ pub struct Tool {
     /// 결과가 왔다. 아직이면 하는 중이거나 허락을 기다린다
     pub done: bool,
     pub failed: bool,
+    /// 돌리는 명령 그대로 (`target`은 Claude가 쓴 설명일 때가 많아서, 허락할 때는 이것을 봐야 한다). 결과가 오면 비워서
+    /// 채팅 줄이 커지지 않게 한다
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cmd: String,
 }
 
 /// 화면에 보내는 것: 화면이 가진 줄(`have`) 뒤, 바뀐 줄이 있으면 그 줄부터
@@ -141,15 +147,9 @@ impl Feed {
                             let input = &item["input"];
                             let (group, target) = activity::describe(name, input, cwd);
                             let (add, del) = changed(name, input);
-                            let tool = Tool {
-                                name: name.to_string(),
-                                group: group.into(),
-                                target,
-                                add,
-                                del,
-                                done: false,
-                                failed: false,
-                            };
+                            let cmd = if name == "Bash" { input["command"].as_str().unwrap_or_default() } else { "" };
+                            let cmd = clip_head(cmd, MAX_CMD);
+                            let tool = Tool { name: name.to_string(), group: group.into(), target, add, del, cmd, ..Default::default() };
                             self.tool(item["id"].as_str().unwrap_or_default(), tool, time);
                         }
                         _ => {}
@@ -252,6 +252,7 @@ impl Feed {
         if let Some(t) = tools.get_mut(at) {
             t.done = true;
             t.failed = failed;
+            t.cmd = String::new();
             self.touch(seq);
         }
     }
@@ -415,7 +416,8 @@ fn codex_tool(kind: &str, p: &Value, cwd: &str) -> Option<Tool> {
         Some(b'-') if !l.starts_with("---") => (a, d + 1),
         _ => (a, d),
     });
-    Some(Tool { name: claude.to_string(), group: group.into(), target, add, del, done: false, failed: false })
+    let cmd = clip_head(claude_input["command"].as_str().unwrap_or_default(), MAX_CMD);
+    Some(Tool { name: claude.to_string(), group: group.into(), target, add, del, cmd, ..Default::default() })
 }
 
 /// 자바스크립트 글에서 처음 부르는 도구 이름 (`tools.exec_command(` → exec_command)
@@ -492,6 +494,14 @@ fn clip_tail(text: &str, max: usize) -> String {
     }
     let (at, _) = text.char_indices().nth(n - max).unwrap_or((0, ' '));
     format!("…{}", &text[at..])
+}
+
+/// 앞 `max`글자만 (뒤를 잘랐으면 「…」로 끝)
+fn clip_head(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", text[..i].trim_end()),
+        None => text.to_string(),
+    }
 }
 
 /// 기록 하나를 따라 읽는 상태
@@ -784,9 +794,34 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_command_only_while_it_runs() {
+        let mut f = Feed::default();
+        let ts = "2026-12-21T05:00:00.000Z";
+        let bash = |id: &str, cmd: &str| {
+            line(serde_json::json!({"type":"assistant","timestamp":ts,"message":{"id":"m","content":[
+                {"type":"tool_use","id":id,"name":"Bash","input":{"command":cmd,"description":"지우기"}}]}}))
+        };
+        f.line(&bash("t1", "rm -rf build"), "/r");
+        f.line(&bash("t2", "ls"), "/r");
+        // 기다리는 동안은 진짜 명령이 실린다 (`target`은 Claude가 쓴 설명)
+        let json = serde_json::to_value(&f.items[0]).unwrap();
+        assert_eq!((json["tools"][0]["cmd"].as_str(), json["tools"][0]["target"].as_str()), (Some("rm -rf build"), Some("지우기")));
+        f.line(&line(serde_json::json!({"type":"user","timestamp":ts,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}})), "/r");
+        let json = serde_json::to_value(&f.items[0]).unwrap();
+        assert!(json["tools"][0].get("cmd").is_none() && json["tools"][0].get("ran").is_none(), "{json}");
+        assert_eq!(json["tools"][1]["cmd"].as_str(), Some("ls"));
+        // Codex 명령도
+        let v = serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"c1",
+            "input":"await tools.exec_command({\"cmd\":\"cargo test\"})"}});
+        f.line(&v.to_string(), "/r");
+        let Item::Tools { tools, .. } = &f.items[0] else { panic!() };
+        assert_eq!(tools.last().unwrap().cmd, "cargo test");
+    }
+
+    #[test]
     fn skips_big_results_without_parsing() {
         let mut f = Feed::default();
-        f.tool("t9", Tool { name: "Read".into(), group: "read".into(), target: "a.png".into(), add: 0, del: 0, done: false, failed: false }, 0);
+        f.tool("t9", Tool { name: "Read".into(), group: "read".into(), target: "a.png".into(), ..Default::default() }, 0);
         let big = format!(r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t9","content":"{}"}}]}}}}"#, "x".repeat(BIG_LINE));
         f.line(&big, "/");
         let Item::Tools { tools, .. } = &f.items[0] else { panic!() };

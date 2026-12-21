@@ -61,6 +61,14 @@ impl Row {
         }
         w
     }
+    /// `from` 칸부터 끝에 이어진 흐린 글 (보통 글 뒤의 것까지만)
+    fn dim_tail(&self, from: usize) -> String {
+        let cells: Vec<_> = self.cells.iter().skip(from).flatten().collect();
+        let end = cells.iter().rposition(|(c, _)| !c.trim().is_empty()).map_or(0, |i| i + 1);
+        let start = cells[..end].iter().rposition(|(c, dim)| !c.trim().is_empty() && !dim).map_or(0, |i| i + 1);
+        let s: String = cells[start..end].iter().map(|(c, _)| if c.is_empty() { " " } else { c.as_str() }).collect();
+        s.replace('\u{a0}', " ").trim().to_string()
+    }
     fn is_rule(&self) -> bool {
         let t = self.all(0);
         let t = t.trim();
@@ -164,7 +172,45 @@ pub struct Choice {
     pub text: String,
     /// 커서가 이 보기에 있다
     pub on: bool,
+    /// `text` 끝의 흐린 글 (고르는 창에서 보기 아래에 붙는 설명, 2026-12-21). 폰은 이름과 설명을 나눠 그린다
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
+
+/// 허락 · 고르기 창 하나 (채팅 보기 · 폰의 허락 카드, 폰 목록, 2026-12-21): 보기들과 무엇을 묻는지
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Window {
+    pub choices: Vec<Choice>,
+    pub asked: Asked,
+    /// 글을 직접 써서 답하는 보기의 번호 (AskUserQuestion의 「Type something else」). 여럿 고르는 창은 없음
+    pub free: Option<usize>,
+    /// 여럿 고르는 창 (`1. [ ] …`): 고른 뒤 번호 없는 「Submit」 줄로 내려가야 해서 폰은 터미널로 보낸다
+    pub multi: bool,
+}
+
+/// 창이 묻는 것
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+pub struct Asked {
+    /// 명령이 아닌 일의 이름 (「파일 고치기」 …). 명령이나 물음이면 빈 글
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub what: String,
+    /// 허락할 명령 · 파일 · 주소, 고르는 창이면 물음
+    pub text: String,
+    /// 명령 · 경로라 고정폭으로 보인다
+    pub mono: bool,
+}
+
+/// 창 머리 → 폰에 보일 이름 (Claude Code 2.1.352에서 본 것, 없는 것은 머리 글 그대로)
+const WINDOWS: [(&str, &str); 8] = [
+    ("Edit file", "파일 고치기"),
+    ("Create file", "파일 만들기"),
+    ("Overwrite file", "파일 덮어쓰기"),
+    ("Edit notebook", "노트북 고치기"),
+    ("Read file", "파일 읽기"),
+    ("Fetch", "웹 열기"),
+    ("Web search", "웹 찾기"),
+    ("Tool use", "도구 쓰기"),
+];
 
 /// 보기 줄이면 (번호가 시작하는 칸, 커서인지, 번호, 글)
 fn choice_line(line: &str) -> Option<(usize, bool, usize, String)> {
@@ -194,26 +240,29 @@ fn plain_lines(rows: &[Row]) -> Vec<String> {
 }
 
 fn choices_in(rows: &[Row]) -> Vec<Choice> {
+    menu(rows, &plain_lines(rows)).map(|(_, c)| c).unwrap_or_default()
+}
+
+/// 번호 보기들과 1번 보기의 줄 번호 (`lines` = `plain_lines(rows)`)
+fn menu(rows: &[Row], lines: &[String]) -> Option<(usize, Vec<Choice>)> {
     if input_in(rows).is_some() {
-        return vec![];
+        return None;
     }
-    let lines = plain_lines(rows);
-    let Some(last) = lines.iter().rposition(|l| !l.trim().is_empty()) else { return vec![] };
+    let last = lines.iter().rposition(|l| !l.trim().is_empty())?;
     // 맨 아래 글 줄에서 12줄 안의 마지막 보기 줄, 거기서 위로 1번 보기
-    let Some(bottom) = (last.saturating_sub(12)..=last).rev().find(|&r| choice_line(&lines[r]).is_some()) else { return vec![] };
-    let Some(top) = (bottom.saturating_sub(40)..=bottom).rev().find(|&r| matches!(choice_line(&lines[r]), Some((_, _, 1, _))))
-    else {
-        return vec![];
-    };
+    let bottom = (last.saturating_sub(12)..=last).rev().find(|&r| choice_line(&lines[r]).is_some())?;
+    let top = (bottom.saturating_sub(40)..=bottom).rev().find(|&r| matches!(choice_line(&lines[r]), Some((_, _, 1, _))))?;
     let mut out: Vec<Choice> = Vec::new();
     let mut col = 0;
     for (r, line) in lines.iter().enumerate().take(last + 1).skip(top) {
         if let Some((c, on, n, text)) = choice_line(line) {
             if n != out.len() + 1 {
-                return vec![];
+                return None;
             }
             col = c;
-            out.push(Choice { n, text, on });
+            // 번호(`1. `)는 늘 흐리다: 그 뒤부터 본다
+            let note = rows[r].dim_tail(c + n.to_string().len() + 2);
+            out.push(Choice { n, text, on, note });
         } else if line.trim().is_empty() {
             if r > bottom {
                 break;
@@ -221,18 +270,103 @@ fn choices_in(rows: &[Row]) -> Vec<Choice> {
         } else if line.chars().take_while(|c| *c == ' ').count() > col {
             // 접힌 줄 · 보기 아래의 설명 줄
             let c = out.last_mut().expect("1번 보기부터 시작한다");
+            let dim = rows[r].dim_tail(0);
+            // 흐린 글은 끝에 이어진 것만 설명이다: 뒤에 보통 글이 또 오면 앞의 흐린 글은 이름의 일부
+            if dim != line.trim() {
+                c.note.clear();
+            } else if !c.note.is_empty() {
+                c.note.push(' ');
+            }
+            c.note.push_str(&dim);
             c.text.push(' ');
             c.text.push_str(line.trim());
         } else if r > bottom {
             break;
         } else {
-            return vec![];
+            return None;
         }
     }
-    if out.len() < 2 || out.iter().filter(|c| c.on).count() != 1 {
-        return vec![];
+    (out.len() >= 2 && out.iter().filter(|c| c.on).count() == 1).then_some((top, out))
+}
+
+/// 화면에 뜬 허락 · 고르기 창
+pub fn window(formatted: &str) -> Option<Window> {
+    let rows = rows_of(formatted);
+    let lines = plain_lines(&rows);
+    let (top, choices) = menu(&rows, &lines)?;
+    let (ask, asked) = asked_in(&rows, &lines, top);
+    let multi = choices.iter().any(|c| ["[ ]", "[✔]", "[x]"].iter().any(|b| c.text.starts_with(b)));
+    // 글을 쓰는 보기는 이름까지 다 흐리다 (빈 칸의 보기 글). 다른 창에서 흐린 보기는 못 고르는 것일 수 있어 묻는 창에서만
+    // (커서가 가 있으면 첫 글자는 커서 색이라 글로도 본다)
+    let blank = |c: &Choice| c.note == c.text || c.text.starts_with("Type something");
+    let free = choices.iter().rev().find(|c| ask && !multi && blank(c)).map(|c| c.n);
+    Some(Window { choices, asked, free, multi })
+}
+
+/// 창이 무엇을 묻는지: (고르는 창 `Ask`인지, 묻는 것). 2026-12-21 Claude Code 2.1.352 (tmux)에서 본 모양:
+/// 가로줄(`────`) · 머리(「Bash command」, 팀원이 부른 것이면 「 · from the … agent」가 붙는다) · 설명이나 파일 이름 ·
+/// 점선(`╌╌╌╌`) 사이의 명령 · 바뀔 줄 · 주소 · 「Do you want to proceed?」 · 보기. 고르는 창은 「Ask · 저장 위치」 아래가 바로 물음이다.
+/// 2.1.351까지는 점선 없이 명령과 설명이 들여쓴 채 있었다 (그때는 둘 다 보인다). 가로줄이 없으면(Codex) 빈 것: 대화 기록에서 읽는다
+fn asked_in(rows: &[Row], lines: &[String], top: usize) -> (bool, Asked) {
+    let Some(rule) = (top.saturating_sub(120)..top).rev().find(|&r| rows[r].is_rule()) else { return Default::default() };
+    let Some(at) = (rule + 1..top).find(|&r| !lines[r].trim().is_empty()) else { return Default::default() };
+    let cols = rows[rule].rule_width();
+    let blank = |r: usize| lines[r].trim().is_empty();
+    let dashed = |r: usize| lines[r].trim().chars().count() >= 20 && lines[r].trim().chars().all(|c| c == '╌');
+    let head = lines[at].trim();
+    if head == "Ask" || head.starts_with("Ask ") {
+        let text = joined(&lines[at + 1..top], cols, " ");
+        return (true, Asked { what: String::new(), text, mono: false });
     }
-    out
+    let head = head.split(" · ").next().unwrap_or(head).trim();
+    // 머리에 바로 이어진 줄 (설명 · 파일 이름)
+    let sub_end = (at + 1..top).find(|&r| blank(r) || dashed(r)).unwrap_or(top);
+    let sub = joined(&lines[at + 1..sub_end], cols, " ");
+    // 보기 바로 위의 물음 (「Do you want to proceed?」)
+    let ask_end = (sub_end..top).rev().find(|&r| !blank(r)).map_or(sub_end, |r| r + 1);
+    let ask_from = (sub_end..ask_end).rev().find(|&r| blank(r) || dashed(r)).map_or(sub_end, |r| r + 1);
+    let ask = joined(&lines[ask_from..ask_end], cols, " ");
+    let marks: Vec<usize> = (sub_end..ask_from).filter(|&r| dashed(r)).collect();
+    let body = match (marks.first(), marks.last()) {
+        (Some(&a), Some(&b)) if a < b => a + 1..b,
+        _ => sub_end..ask_from,
+    };
+    let body = joined(&lines[body], cols, "");
+    let (what, text) = match head {
+        "Bash command" => ("", body),
+        "Fetch" => {
+            let url = body.lines().find_map(|l| l.strip_prefix("url: ")).map(|u| u.trim().to_string());
+            ("웹 열기", url.unwrap_or(sub))
+        }
+        // 「Read(/etc/hosts)」
+        "Read file" => ("파일 읽기", body.strip_prefix("Read(").and_then(|b| b.strip_suffix(')')).map(String::from).unwrap_or(body)),
+        _ => {
+            let what = WINDOWS.iter().find(|(k, _)| *k == head).map_or(head, |(_, v)| v);
+            (what, if sub.is_empty() { body } else { sub })
+        }
+    };
+    let mono = !text.is_empty();
+    (false, Asked { what: what.into(), text: if mono { text } else { ask }, mono })
+}
+
+/// 창 안의 줄들을 글 하나로: 앞 여백과 명령 왼쪽의 막대(`│ `)를 떼고, 창 폭에 맞춰 접힌 줄은 다시 잇는다. 명령은 접힐 때 낱말 앞의
+/// 빈칸이 다음 줄 앞에 남아서 그대로 붙이고(`glue` = ""), 물음은 그 빈칸이 없어서 하나 넣는다 (`glue` = " ")
+fn joined(lines: &[String], cols: usize, glue: &str) -> String {
+    let mut out = String::new();
+    let mut end = 0;
+    for line in lines {
+        let t = line.strip_prefix(' ').unwrap_or(line);
+        let t = t.strip_prefix('│').map(|r| r.strip_prefix(' ').unwrap_or(r)).unwrap_or(t);
+        let t = if glue.is_empty() { t } else { t.trim_start() };
+        if !out.is_empty() {
+            let first = text_width(t.trim_start().split(' ').next().unwrap_or_default());
+            let folded = !t.trim().is_empty() && end + 1 + first > cols.saturating_sub(3) && (!glue.is_empty() || t.starts_with(' '));
+            out.push_str(if folded { glue } else { "\n" });
+        }
+        out.push_str(t);
+        end = text_width(line);
+    }
+    out.trim().to_string()
 }
 
 /// Codex 입력칸(`›`)의 글. 보낼 수 있을 때만 Some (빈 입력칸이면 빈 글: 흐린 보기 글 「Ask Codex to do anything」은 뺀다).
@@ -260,8 +394,19 @@ pub fn choices_of(pane: &str) -> Result<Vec<Choice>, String> {
     Ok(choices(&keep::screen(pane, true)?))
 }
 
+/// 지금 자리의 허락 · 고르기 창
+pub fn window_of(pane: &str) -> Result<Option<Window>, String> {
+    Ok(window(&keep::screen(pane, true)?))
+}
+
 /// 보기 n을 고른다 (채팅 보기의 허락 단추). 화면에서 같은 보기(번호 · 글)인지 보고, 커서를 ↑↓로 옮긴 뒤 옮겨진 것을 확인하고 Enter
 pub fn pick(pane: &str, n: usize, text: &str) -> Result<(), String> {
+    move_to(pane, n, text)?;
+    keep::write(pane, "\r")
+}
+
+/// 화면에서 같은 보기(번호 · 글)인지 보고 커서를 ↑↓로 거기까지 옮긴다
+fn move_to(pane: &str, n: usize, text: &str) -> Result<(), String> {
     let changed = || "허락 창이 바뀌었어요. 다시 확인해 주세요".to_string();
     let list = choices_of(pane)?;
     if !list.iter().any(|c| c.n == n && c.text == text) {
@@ -285,7 +430,7 @@ pub fn pick(pane: &str, n: usize, text: &str) -> Result<(), String> {
             }
         }
     }
-    keep::write(pane, "\r")
+    Ok(())
 }
 
 /// 허락 창에서 거절 (Esc = 「No, and tell Claude what to do differently」). 창이 이미 닫혔으면 보내지 않는다:
@@ -471,9 +616,9 @@ mod tests {
         );
         let c = choices(&s);
         assert_eq!(c.len(), 3);
-        assert_eq!(c[0], Choice { n: 1, text: "Yes".into(), on: true });
+        assert_eq!(c[0], Choice { n: 1, text: "Yes".into(), on: true, note: String::new() });
         assert_eq!(c[1].text, "Yes, and don't ask again for touch commands in /tmp/x");
-        assert_eq!(c[2], Choice { n: 3, text: "No, and tell Claude what to do differently (esc)".into(), on: false });
+        assert_eq!(c[2], Choice { n: 3, text: "No, and tell Claude what to do differently (esc)".into(), on: false, note: String::new() });
         // 2026-12-17 Claude Code 2.1.351 (tmux 폭 110)에서 찍은 모양: 커서 뒤가 NBSP, 긴 보기는 접혀 있다
         let s = screen(
             80,
@@ -482,12 +627,73 @@ mod tests {
         let c = choices(&s);
         assert_eq!(c.iter().map(|c| c.n).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(c[1].text, "Yes, and always allow access to /private/tmp/p1test from this project");
-        assert_eq!(c[3], Choice { n: 4, text: "No".into(), on: false });
+        assert_eq!(c[3], Choice { n: 4, text: "No".into(), on: false, note: String::new() });
         // 커서를 옮긴 뒤 · 보기가 둘인 창 · Codex(›)
         let s = screen(50, " Do you want to proceed?\r\n   1. Yes\r\n ❯ 2. No\r\n");
         assert_eq!(choices(&s).iter().find(|c| c.on).map(|c| c.n), Some(2));
         let s = screen(60, "  Allow command?\r\n› 1. Yes, proceed (y)\r\n  2. No, and tell Codex what to do differently (esc)\r\n");
-        assert_eq!(choices(&s)[0], Choice { n: 1, text: "Yes, proceed (y)".into(), on: true });
+        assert_eq!(choices(&s)[0], Choice { n: 1, text: "Yes, proceed (y)".into(), on: true, note: String::new() });
+    }
+
+    /// 2026-12-21 Claude Code 2.1.352 (tmux 폭 100)에서 찍은 창들: 머리 · 설명 · 점선 사이의 명령 · 물음 · 보기
+    fn asks(body: &str) -> Window {
+        window(&screen(100, &format!("⏺ 앞 대화\r\n\r\n{}\r\n{}", rule(100), body.replace('\n', "\r\n")))).expect("창")
+    }
+
+    #[test]
+    fn reads_what_a_permission_window_asks() {
+        let dash = "╌".repeat(100);
+        let proceed = " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · esc to cancel";
+        // 폭에 맞춰 접힌 명령: 접힌 자리의 빈칸은 다음 줄 앞에 남아 있다. 설명(Claude가 쓴 말)은 명령이 아니다
+        let w = asks(&format!(
+            " \x1b[1mBash command\x1b[0m\n \x1b[38;5;240m빌드 돌리기\x1b[39m\n\n{dash}\n \x1b[2m│ \x1b[0mmkdir -p out && touch out/a.txt out/b.txt && printf \"%s\\n\" one two three four five six seven\n \x1b[2m│  \x1b[0meight nine ten > out/numbers.txt\n{dash}\n\n{proceed}"
+        ));
+        let cmd = "mkdir -p out && touch out/a.txt out/b.txt && printf \"%s\\n\" one two three four five six seven eight nine ten > out/numbers.txt";
+        assert_eq!(w.asked, Asked { what: String::new(), text: cmd.into(), mono: true });
+        assert_eq!((w.choices.len(), w.free, w.multi), (2, None, false));
+        // 여러 줄 명령은 줄 그대로
+        let w = asks(&format!(" Bash command\n 빈 파일 만들기\n\n{dash}\n │ touch x1.txt\n │ touch x2.txt\n{dash}\n\n{proceed}"));
+        assert_eq!(w.asked.text, "touch x1.txt\ntouch x2.txt");
+        // 팀원이 부른 허락 (팀장의 대화 기록에는 명령이 없다)
+        let w = asks(&format!(
+            " Bash command · from the general-purpose agent                   ctrl+x r to report unwanted prompt\n Create from-helper.txt\n\n{dash}\n touch from-helper.txt\n{dash}\n\n{proceed}"
+        ));
+        assert_eq!(w.asked, Asked { what: String::new(), text: "touch from-helper.txt".into(), mono: true });
+        // 파일 고치기 · 폴더 밖 읽기 · 웹
+        let w = asks(&format!(
+            " Edit file\n memo.md\n\n{dash}\n 1  첫 줄\n 2 -둘째 줄\n 2 +바꾼 줄\n{dash}\n\n Do you want to make this edit to memo.md?\n ❯ 1. Yes\n   2. No\n"
+        ));
+        assert_eq!(w.asked, Asked { what: "파일 고치기".into(), text: "memo.md".into(), mono: true });
+        let w = asks(&format!(" Read file\n\n{dash}\n Read(/private/etc/hosts)\n{dash}\n\n{proceed}"));
+        assert_eq!(w.asked, Asked { what: "파일 읽기".into(), text: "/private/etc/hosts".into(), mono: true });
+        let w = asks(&format!(
+            " Fetch · from the web-fetch agent\n Claude wants to fetch content from example.com\n\n{dash}\n url: https://example.com/\n │ prompt: 제목만\n{dash}\n\n Do you want to allow Claude to fetch this content?\n ❯ 1. Yes\n   2. No\n"
+        ));
+        assert_eq!(w.asked, Asked { what: "웹 열기".into(), text: "https://example.com/".into(), mono: true });
+        // 2.1.351까지의 모양 (점선 없음): 명령과 설명이 같이 보인다
+        let w = asks(&format!(" Bash command\n\n   npm run build\n   빌드 돌리기\n\n{proceed}"));
+        assert!(w.asked.mono && w.asked.text.starts_with("npm run build\n"), "{:?}", w.asked);
+        // Codex는 가로줄이 없다: 무엇인지는 대화 기록에서
+        let s = screen(60, "  Allow command?\r\n› 1. Yes, proceed (y)\r\n  2. No (esc)\r\n");
+        assert_eq!(window(&s).unwrap().asked, Asked::default());
+    }
+
+    #[test]
+    fn reads_question_windows() {
+        // 고르는 창: 물음, 보기마다 흐린 설명, 맨 끝은 직접 쓰는 칸(이름까지 흐리다)
+        let q = " \x1b[1mAsk \x1b[0m\x1b[38;5;240m· \x1b[39m저장 위치\n\n  저장 위치를 어디로 할까요?\n  \x1b[38;5;27m❯ \x1b[38;5;240m1. \x1b[38;5;27m이 맥에만\x1b[39m\n\x1b[38;5;27m       \x1b[38;5;240m이 컴퓨터 안에만 저장해요.\x1b[39m\n    \x1b[38;5;240m2. \x1b[39m서버에\n       \x1b[38;5;240m여러 기기에서 봐요.\x1b[39m\n    \x1b[38;5;240m3. Type something else\x1b[39m\n\n  \x1b[38;5;240m↑/↓ to navigate · enter to select · esc to cancel\x1b[39m";
+        let w = asks(q);
+        assert_eq!(w.asked, Asked { what: String::new(), text: "저장 위치를 어디로 할까요?".into(), mono: false });
+        assert_eq!((w.free, w.multi), (Some(3), false));
+        assert_eq!((w.choices[0].text.as_str(), w.choices[0].note.as_str()), ("이 맥에만 이 컴퓨터 안에만 저장해요.", "이 컴퓨터 안에만 저장해요."));
+        assert_eq!(w.choices[1].note, "여러 기기에서 봐요.");
+        // 여럿 고르기는 터미널에서 (번호 없는 Submit 줄까지 내려가야 한다)
+        let w = asks(" Ask  색 ✔   화면   Submit\n\n  어떤 화면에 넣을까요?\n  ❯ 1. [✔] 목록\n    2. [ ] 대화\n    3. [ ] Type something else\n       Next\n\n  ↑/↓ to navigate · space to toggle · esc to cancel");
+        assert_eq!((w.free, w.multi, w.asked.text.as_str()), (None, true, "어떤 화면에 넣을까요?"));
+        // 여러 물음의 마지막 「Submit」 칸: 고른 것들이 물음 자리에
+        let w = asks(" Ask  색 ✔   화면 ✔   Submit\n\n  색:    빨강\n  화면:  목록\n\n  ❯ 1. Submit answers\n    2. Cancel\n\n  ↑/↓ to navigate · enter to select · esc to cancel");
+        assert_eq!(w.asked.text, "색:    빨강\n화면:  목록");
+        assert_eq!((w.choices[0].text.as_str(), w.free), ("Submit answers", None));
     }
 
     #[test]
@@ -542,7 +748,7 @@ mod real {
         let path = std::env::var("GGL_PROMPT_SCREEN").expect("GGL_PROMPT_SCREEN");
         let text = std::fs::read_to_string(path).unwrap();
         println!("{:?}", super::read(&text));
-        println!("{:#?}", super::choices(&text));
+        println!("{:#?}", super::window(&text));
         println!("Codex 입력칸 {:?}", super::codex_input(&text));
     }
 }

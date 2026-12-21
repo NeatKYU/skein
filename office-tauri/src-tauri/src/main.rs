@@ -516,13 +516,13 @@ async fn agent_stop(pane: String) -> Result<(), String> {
     blocking(move || keep::write(&pane, "\x1b")).await
 }
 
-/// 채팅 보기의 허락 카드: 지금 떠 있는 허락 · 고르기 창의 보기들 (없으면 빈 목록)
+/// 채팅 보기의 허락 카드: 지금 떠 있는 허락 · 고르기 창 (보기들과 무엇을 묻는지, 없으면 null)
 #[tauri::command]
-async fn agent_choices(pane: String) -> Result<Vec<prompt::Choice>, String> {
+async fn agent_choices(pane: String) -> Result<Option<prompt::Window>, String> {
     if !keep::is_keep(&pane) {
-        return Ok(vec![]);
+        return Ok(None);
     }
-    blocking(move || prompt::choices_of(&pane)).await
+    blocking(move || prompt::window_of(&pane)).await
 }
 
 /// 채팅 보기의 허락 단추: 보기 `n`(글이 `text`와 같을 때만)을 고르거나, `n`이 없으면 거절(Esc)

@@ -1012,10 +1012,9 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 /* 허락 기다림 · 오류 · 입력칸 */
 .cv-ask { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 2px; padding: 11px 14px; border-radius: 12px; background: var(--st-ask-soft); font-size: 13px; }
 .cv-ask-head { display: flex; align-items: center; gap: 6px; }
-.cv-ask-cmd {
-  padding: 7px 10px; border-radius: 8px; background: var(--surface); font: 12.5px "SF Mono", ui-monospace, Menlo, monospace;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* 묻는 것 (명령 · 파일 · 질문): 허락할 글이라 자르지 않고 접는다. 길면 칸 안에서 굴린다 */
+.cv-ask-cmd { max-height: 168px; padding: 7px 10px; border-radius: 8px; background: var(--surface); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.cv-ask-cmd.mono { font: 12.5px/1.5 "SF Mono", ui-monospace, Menlo, monospace; }
 .cv-ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-2); font-size: 12.5px; }
 /* 허락 창 보기 단추 (P1): 허락만 브랜드 색, 나머지는 보통 알약, 「터미널에서 보기」는 글자만. 모르는 보기는 그 글을 줄여서 */
 .cv-ask-foot .pill { max-width: 100%; height: 30px; }
