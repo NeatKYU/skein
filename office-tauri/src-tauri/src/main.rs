@@ -1063,6 +1063,7 @@ fn main() {
             std::thread::spawn(move || watch(handle, tx, rx));
             let handle = app.handle().clone();
             std::thread::spawn(move || ledger_watch(handle));
+            std::thread::spawn(usage::keep_up);
             let (left, changed) = (app.handle().clone(), app.handle().clone());
             app.manage(Mobile(mobile::Bridge::new(
                 dir.join("mobile"),

@@ -7,6 +7,10 @@
 //! 기록마다 읽은 곳과 요약을 `usage.json`에 남겨 새로 붙은 줄만 읽는다. 처음 한 번(또는 64MB 넘게 밀렸을 때)만 전부 읽는데,
 //! 그건 따로 띄운 `skein usage-scan`이 낮은 우선순위로 한다 (`scan_apart`: 앱 메모리가 늘어난 채 남지 않게).
 //!
+//! 지워진 기록 (2026-12-21 「토큰 사용량이 중간에 비는데」): Claude Code는 30일 동안 안 쓴 대화 기록을 지운다 (`cleanupPeriodDays`,
+//! 처음 값 30). 지워진 기록의 요약은 `usage-kept.json`으로 옮겨 계속 센다 (`put_away`). 다시 만들 수 없는 것이라 `usage.json`과
+//! 따로 두고 세는 법이 바뀌어도 버리지 않는다. 지우기 전에 요약이 남게 하루에 한 번은 읽어 둔다 (`keep_up`).
+//!
 //! 이 맥에서 쓴 것만 센다 (2026-12-21): 이 맥의 파일만 읽으니 같은 아이디로 다른 컴퓨터에서 쓴 것은 처음부터 없다. 다른 컴퓨터의
 //! 대화 기록이 옮겨 와 있어도 작업 폴더를 보고 뺀다 (`elsewhere`). 이 맥에서 쓴 것은 아이디가 여럿이어도 모두 더한다.
 //!
@@ -43,7 +47,8 @@ const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 /// 말 하나에 마지막 답까지 이보다 오래 걸렸으면 일한 시간으로 치지 않는다 (열어 둔 채 밤을 넘긴 대화)
 const SPAN_MAX: i64 = 6 * HOUR;
-/// 요약 칸이나 세는 법을 바꾸면 올린다 (전에 읽은 기록도 처음부터 다시 읽는다)
+/// 요약 칸이나 세는 법을 바꾸면 올린다 (남아 있는 기록은 처음부터 다시 읽고, 지워진 기록의 요약은 그대로 둔다).
+/// 예전 판의 요약도 읽혀야 하니 `Sum`의 칸을 더하거나 바꿀 때는 새 이름 + `serde(default)`로
 const CACHE_V: u32 = 5;
 /// 잔디는 늘 이만큼 주 (이번 주가 맨 오른쪽, 첫 기록 앞 날은 빈칸)
 const GRASS_WEEKS: i64 = 21;
@@ -54,12 +59,22 @@ pub fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
 
-fn cache_path() -> PathBuf {
+fn data_dir() -> PathBuf {
     // 시험: `GGL_USAGE_DIR`에 따로 둔다
     if let Some(d) = std::env::var_os("GGL_USAGE_DIR") {
-        return PathBuf::from(d).join("usage.json");
+        return PathBuf::from(d);
     }
-    DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("skein")).join("usage.json")
+    DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("skein"))
+}
+
+/// 남아 있는 기록의 요약 (지워도 다시 만든다)
+fn cache_path() -> PathBuf {
+    data_dir().join("usage.json")
+}
+
+/// 지워진 기록의 요약 (지우면 다시 만들 수 없다)
+fn gone_path() -> PathBuf {
+    data_dir().join("usage-kept.json")
 }
 
 fn home() -> PathBuf {
@@ -580,8 +595,72 @@ fn follow(path: &Path, kind: u8, c: &mut Cached) -> bool {
     true
 }
 
-fn load() -> CacheFile {
-    std::fs::read(cache_path()).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
+/// 요약 파일. 없으면 빈 것, 있는데 읽지 못했으면 (디스크 오류) 없음
+fn load(path: &Path) -> Option<CacheFile> {
+    let text = match std::fs::read(path) {
+        Ok(t) => t,
+        Err(e) => return (e.kind() == std::io::ErrorKind::NotFound).then(CacheFile::default),
+    };
+    Some(serde_json::from_slice(&text).unwrap_or_else(|_| {
+        // 망가진 파일은 새로 쓰기 전에 옆에 남긴다
+        let _ = std::fs::rename(path, path.with_extension("json.bad"));
+        CacheFile::default()
+    }))
+}
+
+/// 옆에 다 쓴 뒤 바꿔 끼운다. 썼으면 참
+fn store(path: &Path, file: &CacheFile) -> bool {
+    let Ok(text) = serde_json::to_vec(file) else { return false };
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_ok()
+}
+
+/// 쥐고 있는 요약: 남아 있는 기록(`usage.json`) · 지워진 기록(`usage-kept.json`)
+#[derive(Default)]
+struct Held {
+    files: HashMap<String, Cached>,
+    gone: HashMap<String, Cached>,
+    /// `gone`에 아직 파일에 못 쓴 것이 있다
+    unsaved: bool,
+}
+
+impl Held {
+    fn open(mut now: CacheFile, gone: CacheFile) -> Held {
+        if now.v != CACHE_V {
+            // 세는 법이 바뀌었으니 다시 읽는다. 그사이 지워져 다시 못 읽는 것만 남긴다 (`put_away`가 옮긴다)
+            now.files.retain(|k, _| !Path::new(k).exists());
+        }
+        Held { files: now.files, gone: gone.files, unsaved: false }
+    }
+
+    /// 파일이 없어진 기록의 요약을 `gone`으로 옮긴다 (통계에 안 들어가는 `claude -p` · 빈 기록은 버린다). 없어진 것이 있으면 참.
+    /// 같은 대화가 다른 폴더에 남아 있거나 파일이 돌아와도 대화 번호로 합쳐서 두 번 세지 않는다 (`build` · `people`)
+    fn put_away(&mut self, alive: &HashSet<String>) -> bool {
+        let dead: Vec<String> = self.files.keys().filter(|k| !alive.contains(*k)).cloned().collect();
+        for k in &dead {
+            let Some(mut c) = self.files.remove(k) else { continue };
+            if c.s.skip || (c.s.hours.is_empty() && c.s.prompts.is_empty()) {
+                continue;
+            }
+            c.s.seen = Vec::new();
+            self.gone.insert(k.clone(), c);
+            self.unsaved = true;
+        }
+        !dead.is_empty()
+    }
+
+    /// 지워진 기록의 요약을 쓴다. 다시 만들 수 없는 것이라 파일에 있던 것도 버리지 않고 합친다
+    fn save_gone(&mut self, path: &Path) {
+        if self.unsaved {
+            let Some(mut file) = load(path) else { return };
+            file.v = CACHE_V;
+            file.files.extend(self.gone.iter().map(|(k, c)| (k.clone(), c.clone())));
+            self.unsaved = !store(path, &file);
+        }
+    }
 }
 
 /// 요약 파일 다음으로 읽을 양 (바이트)
@@ -640,53 +719,46 @@ pub fn dump() {
 /// (일하는 에이전트가 있으면 읽을 때마다 바뀌어서, 1분마다 몇 MB를 쓰게 된다)
 const SAVE_EVERY: Duration = Duration::from_secs(600);
 
-/// 모든 기록의 요약 (새로 붙은 줄만 읽어 맞춘 것)
+/// 모든 기록의 요약 (새로 붙은 줄만 읽어 맞춘 것 + 지워진 기록)
 fn sums() -> Vec<Sum> {
-    static CACHE: OnceLock<Mutex<Option<HashMap<String, Cached>>>> = OnceLock::new();
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
     static SAVED: Mutex<Option<Instant>> = Mutex::new(None);
-    let mut guard = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let cache = guard.get_or_insert_with(|| {
-        let mut f = load();
+    let mut guard = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let held = guard.get_or_insert_with(|| {
+        let mut f = load(&cache_path()).unwrap_or_default();
         // 처음이거나 오래 꺼져 있었으면 (읽을 것이 많으면) 따로 띄운 프로세스가 읽는다
         if !APART.load(Ordering::Relaxed) && (f.v != CACHE_V || pending(&f.files) > APART_OVER) && scan_apart() {
-            f = load();
+            f = load(&cache_path()).unwrap_or_default();
         }
-        if f.v == CACHE_V { f.files } else { HashMap::new() }
+        Held::open(f, load(&gone_path()).unwrap_or_default())
     });
     let mut changed = false;
-    let mut keep: HashSet<String> = HashSet::new();
+    let mut alive: HashSet<String> = HashSet::new();
     for (path, kind) in transcripts() {
         let key = path.to_string_lossy().to_string();
-        let c = cache.entry(key.clone()).or_default();
+        let c = held.files.entry(key.clone()).or_default();
         changed |= follow(&path, kind, c);
-        keep.insert(key);
+        alive.insert(key);
     }
-    let before = cache.len();
-    cache.retain(|k, _| keep.contains(k));
+    changed |= held.put_away(&alive);
+    held.save_gone(&gone_path());
     let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
     let apart = APART.load(Ordering::Relaxed);
-    if (changed || cache.len() != before || apart) && saved.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
+    // 지워진 기록의 요약을 못 썼으면 `usage.json`에 남은 것이라도 지키게 두고 다음에 다시
+    if (changed || apart) && !held.unsaved && saved.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
         *saved = Some(Instant::now());
         // 끝난 기록은 같은 답이 이어 적힐 일이 없다
         let old = now_ms() - DAY;
-        for c in cache.values_mut() {
+        for c in held.files.values_mut() {
             if c.s.prompts.last().copied().unwrap_or(0) < old && c.s.hours.keys().next_back().copied().unwrap_or(0) * HOUR < old {
                 c.s.seen.clear();
             }
         }
-        let file = CacheFile { v: CACHE_V, files: std::mem::take(cache) };
-        if let Ok(text) = serde_json::to_vec(&file) {
-            if let Some(d) = cache_path().parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
-            let tmp = cache_path().with_extension(format!("json.{}.tmp", std::process::id()));
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, cache_path());
-            }
-        }
-        *cache = file.files;
+        let file = CacheFile { v: CACHE_V, files: std::mem::take(&mut held.files) };
+        store(&cache_path(), &file);
+        held.files = file.files;
     }
-    cache.values().map(|c| c.s.clone()).collect()
+    held.files.values().chain(held.gone.values()).map(|c| c.s.clone()).collect()
 }
 
 // ───────────────────────── 로컬 시각 ─────────────────────────
@@ -948,6 +1020,17 @@ pub fn get(max_age: Duration) -> Result<Usage, String> {
     Ok(u)
 }
 
+/// 시작 화면을 오래 안 열어도 하루에 한 번은 읽어 둔다: Claude Code가 30일 안 쓴 대화 기록을 지우기 전에 요약이 남아야 한다.
+/// 앱을 켜고 10분 뒤가 처음 (그때까지 시작 화면이 읽었으면 그것으로)
+pub fn keep_up() {
+    let day = Duration::from_secs(86_400);
+    std::thread::sleep(Duration::from_secs(600));
+    loop {
+        let _ = get(day);
+        std::thread::sleep(day);
+    }
+}
+
 // ───────────────────────── 최근 폴더 ─────────────────────────
 
 #[derive(Serialize, Clone, Debug)]
@@ -1137,6 +1220,56 @@ mod tests {
         // 갈라 낸 대화에 복사된 원래 대화의 줄
         let copy = r#""forkedFrom":{"sessionId":"s0","messageUuid":"u0"},"cwd":"#;
         assert_eq!(read(&|l| l.replace("\"cwd\":", copy)), (0, 0, 0));
+    }
+
+    #[test]
+    fn keeps_numbers_of_deleted_transcripts() {
+        let dir = std::env::temp_dir().join(format!("skein-usage-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| dir.join(n).to_string_lossy().to_string();
+        std::fs::write(path("live.jsonl"), "").unwrap();
+        let today = day_of(iso_ms("2026-12-17T03:00:00.000Z").unwrap());
+        let one = |sid: &str| Cached { s: worked_at(sid, today, 10), ..Default::default() };
+        // 판 4의 요약 파일: 남아 있는 기록은 다시 읽게 버리고, 지워진 기록은 남긴다
+        let hour = (day_start(today) + 10 * HOUR) / HOUR;
+        let v4 = format!(
+            r#"{{"v":4,"files":{{
+                "{}":{{"offset":9,"len":9,"s":{{"kind":0,"sid":"live","skip":false,"cwd":"/a","hours":{{"{hour}":[7000,1]}},"prompts":[1],"spans":[],"open":null}}}},
+                "{}":{{"offset":9,"len":9,"s":{{"kind":0,"sid":"old","skip":false,"cwd":"/a","hours":{{"{hour}":[2000,5]}},"prompts":[{}],"spans":[],"open":null,"recent":[["msg_1",[1,2,3,4],{hour},2.93]]}}}},
+                "{}":{{"offset":9,"len":9,"s":{{"kind":0,"sid":"p","skip":true,"cwd":"/a","hours":{{"{hour}":[9000,9]}},"prompts":[],"spans":[],"open":null}}}}
+            }}}}"#,
+            path("live.jsonl"),
+            path("gone.jsonl"),
+            hour * HOUR,
+            path("headless.jsonl"),
+        );
+        std::fs::write(path("usage.json"), v4).unwrap();
+        let mut held = Held::open(load(Path::new(&path("usage.json"))).unwrap(), CacheFile::default());
+        assert!(!held.files.contains_key(&path("live.jsonl")));
+        held.files.insert(path("live.jsonl"), one("live"));
+        assert!(held.put_away(&HashSet::from([path("live.jsonl")])));
+        assert_eq!(held.gone.keys().collect::<Vec<_>>(), [&path("gone.jsonl")]);
+        // 쓸 때 파일에 이미 있던 것과 합친다
+        let kept = dir.join("usage-kept.json");
+        assert!(store(&kept, &CacheFile { v: 4, files: HashMap::from([("before".to_string(), one("before"))]) }));
+        held.save_gone(&kept);
+        assert!(!held.unsaved);
+        // 다시 켜면 셋 다 센다 (지워진 대화의 파일이 돌아와도 두 번 세지 않는다)
+        let files = HashMap::from([(path("live.jsonl"), one("live")), (path("gone.jsonl"), one("old"))]);
+        let held = Held::open(CacheFile { v: CACHE_V, files }, load(&kept).unwrap());
+        let all: Vec<Sum> = held.files.values().chain(held.gone.values()).map(|c| c.s.clone()).collect();
+        let u = build(&all, day_start(today) + 15 * HOUR);
+        assert_eq!((u.periods[0].tokens, u.periods[0].agents), (1000 + 2000 + 1000, 3));
+        // 망가진 파일은 옆에 남긴다
+        std::fs::write(&kept, "{").unwrap();
+        assert!(load(&kept).unwrap().files.is_empty());
+        assert!(dir.join("usage-kept.json.bad").exists());
+        // 있는데 못 읽으면 (여기서는 폴더라서) 덮어쓰지 않고 다음에 다시
+        std::fs::create_dir(&kept).unwrap();
+        let mut held = Held { gone: HashMap::from([("a".to_string(), one("a"))]), unsaved: true, ..Default::default() };
+        held.save_gone(&kept);
+        assert!(held.unsaved && kept.is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
