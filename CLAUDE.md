@@ -242,7 +242,11 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   `identifier "com.neatkyu.skein" and certificate leaf = H"…"`로 늘 같아서 한 번 허락하면 남는다. 인증서·열쇠는
   `~/Library/Application Support/com.neatkyu.skein/signing/`의 따로 둔 키체인 (로그인 키체인은 안 건드린다, 그 폴더를 지우면 새로 만들고 허락을 한 번 더 묻는다).
   codesign은 검색 목록의 키체인에서만 신원을 찾아서 서명하는 동안만 목록에 넣었다가 되돌린다. 서명을 못 하면 경고만 내고 임시 서명으로 깐다.
-  TCC 기록은 `log show --predicate 'subsystem == "com.apple.TCC"'`의 `AUTHREQ_PROMPTING`(물은 것)·`Failed to match`(못 알아본 것)로 본다
+  TCC 기록은 `log show --predicate 'subsystem == "com.apple.TCC"'`의 `AUTHREQ_PROMPTING`(물은 것)·`Failed to match`(못 알아본 것)로 본다 (zsh에서는 `/usr/bin/log`)
+  「Skein이 다른 앱의 데이터에 접근하려고 합니다」(`kTCCServiceSystemPolicyAppData`, 2026-12-21 「이 설정이 계속 나오는데 왜 그런지」)는 서명과 상관없다: macOS는 이 허락만 저장하지 않고
+  물은 프로세스가 떠 있는 동안만 기억한다 (WWDC23 What's new in privacy). 그날은 다른 세션이 `~/Library/Containers`를 폴더마다 `du`로 재서 50번 떴다. Skein 자신도 옵시디언 볼트
+  (`~/Library/Mobile Documents/iCloud~md~obsidian`, 옵시디언 앱의 자리)를 켠 뒤 처음 읽을 때 한 번 묻는 것으로 보인다. 다른 앱의 폴더를 훑지 않는 것이 먼저고, 아예 없애려면 사용자가
+  시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근 권한에 Skein을 켠다 (Skein 안의 에이전트가 모두 그 권한을 갖게 된다)
 - 판(버전) 매기기 (2026-12-14 「마이너, 메이저 업데이트가 될 때마다 알아서 버전관리 … 알아서 판단해서 버전 올리고 태그 생성」): Skein(`office-tauri/`, 폰 앱 포함)만.
   판은 다섯 곳에 같은 값 (`package.json`·`package-lock.json`·`src-tauri/tauri.conf.json`·`src-tauri/Cargo.toml`·`src-tauri/Cargo.lock`), 태그는 `skein-v0.2.0`처럼.
   `v*` 태그는 egui 앱 ggl 것이다: 올리면 `.github/workflows/release.yml`이 ggl을 빌드해 GitHub Releases에 올리고, `install.sh`는 그 최신 릴리스를 받는다.
