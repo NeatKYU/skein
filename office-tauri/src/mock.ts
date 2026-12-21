@@ -994,6 +994,10 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     term_close: null,
     end_agent: null,
     mobile_status: MOBILE,
+    mobile_own_relay_check: {
+      node: new URLSearchParams(location.search).get("node") === "none" ? null : "v22.19.0",
+      online: new URLSearchParams(location.search).get("online") !== "0",
+    },
     mobile_set: { ...MOBILE, on: Boolean(args?.on) },
     mobile_pair: `skein://pair?v=1&n=sun%EC%9D%98%20MacBook%20Pro&a=192.168.0.12&p=47821&k=${"3f".repeat(32)}&c=${"a7".repeat(16)}&r=wss%3A%2F%2Fskein-relay.skein-relay.workers.dev`,
     mobile_forget: null,

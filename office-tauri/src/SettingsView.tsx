@@ -12,7 +12,7 @@ import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
 import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
 import { call } from "./bridge";
-import { ago, PairQR, RelayAddress, relayText, useMobile } from "./MobileSettings";
+import { ago, OwnRelay, PairQR, RelayAddress, relayText, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, type Settings } from "./settings";
 import { resetSizes } from "./split";
 import {
@@ -728,7 +728,7 @@ export default function SettingsView(props: Props) {
         {
           key: "mobile-relay",
           title: "밖에서도 연결",
-          words: "중계 릴레이 relay LTE 외부 원격 밖 cloudflare 서버 주소",
+          words: "중계 릴레이 relay LTE 외부 원격 밖 cloudflare 서버 주소 내 중계 서버 만들기 wrangler",
           desc: ms ? relayText(ms) : "읽는 중…",
           node: (
             <>
@@ -736,7 +736,12 @@ export default function SettingsView(props: Props) {
               <Toggle on={!!ms?.relay.on} onChange={(on) => void mobile.relay(on ? null : "")} label="밖에서도 연결" />
             </>
           ),
-          below: ms?.relay.on ? <RelayAddress st={ms} onSave={mobile.relay} /> : undefined,
+          below: ms?.relay.on ? (
+            <>
+              <RelayAddress st={ms} onSave={mobile.relay} />
+              <OwnRelay st={ms} onMake={mobile.ownRelay} onCancel={mobile.cancelOwnRelay} />
+            </>
+          ) : undefined,
         },
         ...(ms?.phones ?? []).map((p) => ({
           key: `ph:${p.id}`,

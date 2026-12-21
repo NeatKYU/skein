@@ -41,6 +41,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::keep;
 use crate::relay::{self, Relay};
+use crate::relay_setup;
 
 pub const NOISE: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 pub const PROLOGUE: &[u8] = b"skein-mobile/1";
@@ -219,6 +220,8 @@ pub struct Bridge {
     left: Box<dyn Fn(&str) + Send + Sync>,
     /// 설정 화면이 다시 읽을 것이 생겼다 (폰이 붙거나 떨어지거나 등록됐다)
     changed: Box<dyn Fn() + Send + Sync>,
+    /// 내 중계 서버 만들기 (한 번에 하나, 그만두기)
+    setup: relay_setup::Setup,
 }
 
 impl Bridge {
@@ -253,6 +256,7 @@ impl Bridge {
             next: AtomicU64::new(1),
             left: Box::new(left),
             changed: Box::new(changed),
+            setup: relay_setup::Setup::default(),
         });
         if on {
             let _ = b.set(true);
@@ -358,6 +362,56 @@ impl Bridge {
         });
         st.relay = Some(Arc::new(Relayed { relay: r, url, gen, now: Mutex::new(None) }));
         self.sync_allow(st);
+    }
+
+    /// 내 중계 서버 만들기: 내 Cloudflare 계정에 중계 서버를 올리고 이 맥만 허락한 뒤 그 주소로 바꾼다 (`relay_setup.rs`).
+    /// 붙어 있어야 하는 때(폰을 등록했거나 QR을 띄움)면 새 서버에 붙을 때까지 기다린다: 방금 넣은 허락이 퍼지기 전에 붙으면
+    /// 403을 받을 수 있어서 몇 번 다시 해 본다. 단계마다 `on`에 사람 말
+    pub fn make_own_relay(self: &Arc<Self>, on: &dyn Fn(&str)) -> Result<Status, String> {
+        let (dir, hash) = {
+            let st = self.state.lock_ok();
+            (relay_setup::dir_in(&self.dir), relay::hash(&relay::token(&st.private)))
+        };
+        let url = self.setup.run(&dir, &hash, on)?;
+        self.set_relay(Some(url))?;
+        if !self.state.lock_ok().relay.is_some() {
+            return Ok(self.status());
+        }
+        on("새 서버에 붙어 보는 중");
+        let until = Instant::now() + Duration::from_secs(90);
+        let mut tries = 0;
+        loop {
+            {
+                let mut st = self.state.lock_ok();
+                if st.relay_up {
+                    break;
+                }
+                if st.relay_refused && tries < 8 {
+                    tries += 1;
+                    if let Some(old) = st.relay.take() {
+                        old.relay.stop();
+                        old.end_all();
+                    }
+                    drop(st);
+                    std::thread::sleep(Duration::from_secs(5));
+                    let mut st = self.state.lock_ok();
+                    self.sync_relay(&mut st);
+                    continue;
+                }
+                if Instant::now() > until {
+                    let why = st.relay_error.clone().unwrap_or_else(|| "답이 없어요".into());
+                    return Err(format!("서버는 만들었는데 붙지 못했어요: {why}"));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        (self.changed)();
+        Ok(self.status())
+    }
+
+    /// 내 중계 서버 만들기를 그만둔다
+    pub fn cancel_own_relay(&self) {
+        self.setup.cancel();
     }
 
     /// 중계 서버가 받아 줄 폰을 알린다: 등록한 폰들의 토큰과 살아 있는 QR의 등록 토큰 (해시만)

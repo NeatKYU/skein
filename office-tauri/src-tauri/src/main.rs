@@ -19,6 +19,7 @@ mod lsp;
 mod alert;
 mod mobile;
 mod relay;
+mod relay_setup;
 mod office;
 mod ops;
 mod payroll;
@@ -331,6 +332,29 @@ fn mobile_set(m: tauri::State<Mobile>, on: bool) -> Result<mobile::Status, Strin
 #[tauri::command]
 fn mobile_relay(m: tauri::State<Mobile>, url: Option<String>) -> Result<mobile::Status, String> {
     m.0.set_relay(url)
+}
+
+/// 내 중계 서버 만들기 (relay_setup.rs): 내 Cloudflare 계정에 올리고 그 주소로 바꾼다. 단계는 "relay-setup"으로 알린다
+#[tauri::command]
+async fn mobile_own_relay(app: AppHandle, m: tauri::State<'_, Mobile>) -> Result<mobile::Status, String> {
+    let b = m.0.clone();
+    blocking(move || {
+        b.make_own_relay(&|step| {
+            let _ = app.emit("relay-setup", step);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn mobile_own_relay_cancel(m: tauri::State<Mobile>) {
+    m.0.cancel_own_relay();
+}
+
+/// 내 중계 서버 만들기 창의 체크리스트: 이 맥의 Node.js 판 (없으면 null) · Cloudflare에 닿는지
+#[tauri::command]
+async fn mobile_own_relay_check() -> Result<relay_setup::Ready, String> {
+    blocking(|| Ok(relay_setup::ready())).await
 }
 
 /// 폰을 등록할 QR 내용 (5분 동안 한 번)
@@ -1152,6 +1176,9 @@ fn main() {
             mobile_set,
             mobile_pair,
             mobile_relay,
+            mobile_own_relay,
+            mobile_own_relay_cancel,
+            mobile_own_relay_check,
             mobile_forget,
             ledger_candidates,
             ledger_detect,
