@@ -37,6 +37,8 @@ pub enum Event {
     Data(Vec<u8>),
     /// 이 방이 오늘 쓸 수 있는 양을 다 썼다
     Full,
+    /// 서버가 이 맥을 받지 않는다 (403: 허락된 맥 목록에 없다). 다시 붙지 않고 끝난다 (까닭)
+    Refused(String),
 }
 
 const PING_AFTER: Duration = Duration::from_secs(30);
@@ -78,6 +80,8 @@ pub struct Relay {
     allow: Mutex<Option<String>>,
     /// 서버의 hello를 받았다 (지금 보내면 서버가 받는다)
     up: AtomicBool,
+    /// 서버가 403으로 거절했다: 다시 붙지 않는다 (다른 사람의 서버에 1분마다 붙어 그 무료 한도를 쓰지 않게)
+    denied: AtomicBool,
 }
 
 impl Relay {
@@ -90,6 +94,7 @@ impl Relay {
             flight: Arc::new((Mutex::new(0), Condvar::new())),
             allow: Mutex::new(None),
             up: AtomicBool::new(false),
+            denied: AtomicBool::new(false),
         });
         let me = r.clone();
         let full = format!("{}/v2/{room}?side=mac", url.trim_end_matches('/'));
@@ -188,6 +193,10 @@ impl Relay {
             if self.stop.load(Ordering::SeqCst) {
                 break;
             }
+            if self.denied.load(Ordering::SeqCst) {
+                on(Event::Refused(why));
+                break;
+            }
             on(Event::Down(why));
             let wait = Duration::from_secs(BACKOFF[fails.min(BACKOFF.len() - 1)]);
             fails += 1;
@@ -239,10 +248,16 @@ impl Relay {
             };
             match got {
                 Err(e) => {
-                    return if up {
-                        format!("중계 서버와 끊겼어요 ({e})")
-                    } else {
-                        refused(&task).unwrap_or_else(|| format!("중계 서버에 붙지 못했어요 ({e})"))
+                    if up {
+                        return format!("중계 서버와 끊겼어요 ({e})");
+                    }
+                    return match refused(&task) {
+                        Some((403, why)) => {
+                            self.denied.store(true, Ordering::SeqCst);
+                            why
+                        }
+                        Some((_, why)) => why,
+                        None => format!("중계 서버에 붙지 못했어요 ({e})"),
                     };
                 }
                 Ok(Msg::Bin(b)) => on(Event::Data(b)),
@@ -304,16 +319,19 @@ fn text(task: &Task, s: &str) {
     });
 }
 
-/// 서버가 WebSocket으로 바꿔 주지 않았으면 그 까닭 (HTTP 답 번호로)
-fn refused(task: &Task) -> Option<String> {
+/// 서버가 WebSocket으로 바꿔 주지 않았으면 (HTTP 답 번호, 까닭)
+fn refused(task: &Task) -> Option<(isize, String)> {
     let res = task.0.response()?;
     let code = res.downcast::<NSHTTPURLResponse>().ok()?.statusCode();
-    Some(match code {
-        101 => return None,
-        403 => "이 맥은 이 중계 서버를 쓸 수 없어요 (서버의 허락된 맥 목록에 없어요)".into(),
-        404 => "중계 서버 주소가 맞지 않아요 (Skein 중계 서버가 아니거나 예전 판이에요)".into(),
-        c => format!("중계 서버가 받지 않았어요 (HTTP {c})"),
-    })
+    Some((
+        code,
+        match code {
+            101 => return None,
+            403 => "이 중계 서버는 이 맥을 받지 않아요 (허락된 맥 목록에 없어요)".into(),
+            404 => "중계 서버 주소가 맞지 않아요 (Skein 중계 서버가 아니거나 예전 판이에요)".into(),
+            c => format!("중계 서버가 받지 않았어요 (HTTP {c})"),
+        },
+    ))
 }
 
 fn sha256(parts: &[&[u8]]) -> [u8; 32] {

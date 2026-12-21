@@ -25,6 +25,8 @@ export type RelayStatus = {
   running: boolean;
   up: boolean;
   error: string | null;
+  /** 서버가 이 맥을 받지 않았다 (허락된 맥 목록에 없음): 다시 붙지 않는다 */
+  refused: boolean;
 };
 export type MobileStatus = {
   on: boolean;
@@ -77,6 +79,7 @@ export function relayText(st: MobileStatus) {
       : "폰 연결을 켜고 폰을 등록하면 LTE · 다른 Wi-Fi에서도 붙어요";
   }
   if (r.up) return "중계 서버에 붙어 있어요. 폰이 LTE · 다른 Wi-Fi에 있어도 붙어요 (내용은 맥과 폰만 읽을 수 있게 암호화돼요)";
+  if (r.refused) return "이 중계 서버는 이 맥을 받지 않아요. 아래 「내 중계 서버 만들기」로 이 맥만 쓰는 서버를 만들어요";
   if (r.error) return `중계 서버에 붙지 못했어요: ${r.error}. 저절로 다시 해 봐요`;
   return "중계 서버에 붙는 중…";
 }

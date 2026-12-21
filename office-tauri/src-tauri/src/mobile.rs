@@ -171,6 +171,8 @@ pub struct RelayStatus {
     /// 붙어 있다
     pub up: bool,
     pub error: Option<String>,
+    /// 서버가 이 맥을 받지 않았다 (403, 허락된 맥 목록에 없음): 다시 붙지 않고 「내 중계 서버 만들기」를 안내한다
+    pub refused: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -206,6 +208,7 @@ struct State {
     relay_gen: u64,
     relay_up: bool,
     relay_error: Option<String>,
+    relay_refused: bool,
 }
 
 pub struct Bridge {
@@ -245,6 +248,7 @@ impl Bridge {
                 relay_gen: 0,
                 relay_up: false,
                 relay_error: None,
+                relay_refused: false,
             }),
             next: AtomicU64::new(1),
             left: Box::new(left),
@@ -302,6 +306,7 @@ impl Bridge {
                 running: st.relay.is_some(),
                 up: st.relay.is_some() && st.relay_up,
                 error: st.relay.as_ref().and(st.relay_error.clone()),
+                refused: st.relay.is_some() && st.relay_refused,
             },
         }
     }
@@ -340,6 +345,7 @@ impl Bridge {
         }
         st.relay_up = false;
         st.relay_error = None;
+        st.relay_refused = false;
         let (true, Some(url)) = (want, url) else { return };
         st.relay_gen += 1;
         let gen = st.relay_gen;
@@ -376,13 +382,18 @@ impl Bridge {
                     st.relay_error = Some(why.clone());
                 }
                 relay::Event::Full => st.relay_error = Some("오늘 중계 서버로 넘길 수 있는 양(1GB)을 다 썼어요. 같은 Wi-Fi에서는 그대로 돼요".into()),
+                relay::Event::Refused(why) => {
+                    st.relay_up = false;
+                    st.relay_refused = true;
+                    st.relay_error = Some(why.clone());
+                }
                 _ => {}
             }
             link
         };
         match e {
             relay::Event::Up | relay::Event::Full => (self.changed)(),
-            relay::Event::Down(_) => {
+            relay::Event::Down(_) | relay::Event::Refused(_) => {
                 link.end_all();
                 (self.changed)();
             }
