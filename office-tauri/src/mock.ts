@@ -864,6 +864,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     sleeper_end: null,
     sleep_agents: [],
     accounts: ACCOUNTS,
+    cursor_scale: 2.56, // 커서를 키운 맥
     disk_free: { free: 56_180_933_824, total: 494_384_795_648 },
     account_usage: ACCOUNTS,
     account_use: "work@example.com 계정으로 바꿨어요",

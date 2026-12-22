@@ -5,6 +5,7 @@ mod activity;
 mod chat;
 mod prompt;
 mod agents;
+mod cursor;
 mod dock;
 mod files;
 mod git;
@@ -83,6 +84,12 @@ fn office(current: tauri::State<Current>) -> office::Office {
 #[tauri::command]
 async fn disk_free() -> Result<Option<disk::Disk>, String> {
     blocking(|| Ok(disk::disk())).await
+}
+
+/// 맥 커서를 키운 배수 (보통 1). 말풍선(tips.tsx)이 커서에 가리지 않는 자리를 정할 때 쓴다
+#[tauri::command]
+fn cursor_scale() -> f64 {
+    cursor::scale()
 }
 
 /// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 자리를 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 자리 id를 돌려준다.
@@ -1103,6 +1110,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             office,
             disk_free,
+            cursor_scale,
             seen,
             notify,
             notify_sound,
