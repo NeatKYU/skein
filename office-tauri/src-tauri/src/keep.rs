@@ -12,7 +12,9 @@
 //! - 에이전트는 로그인 셸 안에서 띄우고, 에이전트가 끝나면 그 자리에 셸이 남는다 (herdr 창처럼). 셸이 끝나면 자리도 없어진다.
 //! - 상태(일함·허락·쉼)는 화면이 바뀔 때 터미널 제목과 화면 아래쪽으로 매긴다 (`detect.rs`). 일하다 쉬면 끝남(done)이고,
 //!   Skein에서 그 에이전트를 보면(`seen`) 쉼이 된다. Claude는 켤 때 그 실행에만 SessionStart 훅을 붙여서(`--settings`)
-//!   `/clear`·이어 하기로 대화 번호가 바뀌면 키퍼에 알린다 (`report`). Codex는 대화 기록 파일(`~/.codex/sessions`)에서 찾는다.
+//!   `/clear`·이어 하기로 대화 번호가 바뀌면 키퍼에 알린다 (`report`). 에이전트가 끝난 셸에서 사람이 직접 친 `claude`에는 이 훅이
+//!   없어서, Claude가 스스로 적는 지금 대화 번호(`~/.claude/sessions/<프로세스 번호>.json`)도 본다 (`follow_claude`).
+//!   Codex는 대화 기록 파일(`~/.codex/sessions`)에서 찾는다.
 //! - 복구: 띄운 에이전트(자리 번호, 종류, 폴더, 실행 옵션, 대화 번호)를 `slots.json`에 적어 둔다. 키퍼가 새로 뜰 때
 //!   (맥을 다시 켰거나 키퍼가 죽었을 때) 남은 기록이 있으면 같은 자리 번호로 같은 대화를 이어서 띄운다.
 //!   셸 자리(탭 줄 + → 새 터미널)는 안에서 돌던 프로그램은 복구할 수 없어서, 같은 자리 번호로 마지막 폴더에 새 셸을 띄운다.
@@ -54,6 +56,9 @@ const HOLDERS: u32 = 4;
 const SCROLLBACK: usize = 500;
 /// 화면이 바뀐 자리의 상태를 이만큼마다 다시 매긴다 (일하는 동안 Claude는 계속 그려서 매번 매기면 낭비다)
 const DETECT_EVERY: Duration = Duration::from_millis(250);
+/// Claude 자리에서 글자가 나온 지 이만큼 안이면 대화 번호가 바뀌었나 본다 (`follow_claude`, 2초마다).
+/// 대화를 바꾸면 화면을 다시 그리니까, 조용한 자리는 파일을 읽지 않는다.
+const FOLLOW_FOR: Duration = Duration::from_secs(10);
 /// 자리도 없고 지켜보는 Skein도 없으면 이만큼 뒤에 스스로 끝난다
 const IDLE_EXIT: Duration = Duration::from_secs(10 * 60);
 /// 틀 하나의 가장 큰 길이 (그보다 크면 말이 어긋난 것)
@@ -363,6 +368,9 @@ struct State {
     /// 마지막으로 본 앞 프로세스 그룹 (바뀌면 지켜보는 쪽에 알린다)
     front: i32,
     session: Option<String>,
+    /// Claude가 스스로 적은 대화 번호를 마지막으로 본 것 (`follow_claude`). 이 값이 바뀔 때만 `session`을 고친다:
+    /// 훅이 먼저 알린 새 번호를, 아직 안 바뀐 파일의 예전 번호로 되돌리지 않게.
+    own_session: Option<String>,
     status: String,
     /// 마지막으로 상태를 매긴 뒤 화면이 바뀌었다
     dirty: bool,
@@ -781,6 +789,34 @@ fn cwd_of(pid: i32) -> Option<String> {
     String::from_utf8(bytes).ok().filter(|p| p.starts_with('/'))
 }
 
+/// 프로세스가 뜬 때 (1970년부터 초, macOS `proc_pidinfo` PROC_PIDTBSDINFO)
+fn born(pid: i32) -> Option<u64> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+    (n == size).then_some(info.pbi_start_tvsec)
+}
+
+/// Claude가 스스로 적어 두는 지금 대화 번호: `<dir>/<프로세스 번호>.json`의 `sessionId` (`/clear`·이어 하기로 바뀌면 Claude가 고쳐 쓴다).
+/// 프로세스가 뜨기(`born`) 전에 쓴 파일은 같은 번호를 쓰던 지난 프로세스가 남긴 것이라 안 믿는다.
+fn claude_session(dir: &Path, pid: i32, born: u64) -> Option<String> {
+    let file = dir.join(format!("{pid}.json"));
+    let wrote = std::fs::metadata(&file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    if wrote < born {
+        return None;
+    }
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+    v["sessionId"].as_str().filter(|s| valid_session(s)).map(str::to_string)
+}
+
+/// 앞 프로세스 그룹에서 도는 Claude의 대화 번호. 우두머리부터 본다 (`claude`를 다른 명령이 감싸 띄웠으면 그 안의 것).
+/// 다른 계정 폴더(`CLAUDE_CONFIG_DIR`)로 띄운 Claude는 여기 없다: 그 대화는 `--resume`으로 이어 열 수도 없다.
+fn front_claude(front: i32) -> Option<String> {
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join(".claude/sessions");
+    let rest = group(front).into_iter().filter(|p| *p != front);
+    std::iter::once(front).chain(rest).find_map(|pid| claude_session(&dir, pid, born(pid)?))
+}
+
 /// 앞에서 도는 프로그램 이름: 프로세스 그룹 우두머리의 실행 인자 첫 낱말 (`node …/codex`면 codex, 로그인 셸의 `-`는 뗀다)
 fn program(pgid: i32) -> Option<String> {
     let argv = crate::sleep::argv(pgid);
@@ -1155,6 +1191,43 @@ fn follow_dirs(dirs: &mut HashMap<String, String>) {
     }
 }
 
+impl Slot {
+    /// Claude 자리의 대화 번호를 Claude가 스스로 적은 것에 맞춘다. 바뀌었으면 참.
+    /// 훅(`report`)은 키퍼가 띄운 Claude에만 붙는다. 그 Claude를 `/exit`하고 남은 셸에서 `claude`를 직접 치면 훅이 없어서
+    /// 자리가 예전 대화를 쥐고 있었다: 2026-12-22 맥을 다시 켜자 하던 대화 대신 `/exit` 하기 전 대화들이 열렸다.
+    fn follow_claude(&self) -> bool {
+        if self.kind != "claude" {
+            return false;
+        }
+        let front = {
+            let st = self.state.lock_ok();
+            if st.front <= 0 || st.front == self.pid || st.last_out.elapsed() > FOLLOW_FOR {
+                return false;
+            }
+            st.front
+        };
+        let Some(now) = front_claude(front) else { return false };
+        let mut st = self.state.lock_ok();
+        if st.front != front || st.own_session.as_ref() == Some(&now) {
+            return false;
+        }
+        st.own_session = Some(now.clone());
+        let moved = st.session.as_ref() != Some(&now);
+        st.session = Some(now);
+        moved
+    }
+}
+
+/// Claude 자리들의 대화 번호를 맞춘다. 바뀐 자리가 있으면 복구 기록을 고치고 지켜보는 쪽에 알린다.
+fn follow_claudes() {
+    let slots: Vec<Arc<Slot>> = keep().slots.lock_ok().clone();
+    let moved = slots.iter().filter(|p| p.follow_claude()).count();
+    if moved > 0 {
+        record();
+        keep().changed();
+    }
+}
+
 /// 종류 이름: 영문 소문자·숫자·`-`만, 40자까지 (기록 파일과 목록에 그대로 들어간다)
 fn valid_kind(kind: &str) -> bool {
     !kind.is_empty() && kind.len() <= 40 && kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -1340,6 +1413,10 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
         kind @ ("claude" | "codex") => {
             let mut args = base.clone();
             match (kind, session.clone()) {
+                // 아무 말도 안 한 대화는 기록이 없어서 `--resume`이 「No conversation found」로 끝나고 셸만 남는다: 같은 번호의 새 대화로
+                ("claude", Some(s)) if req.revive && crate::activity::transcript(&s).is_none() => {
+                    args.extend(["--session-id".to_string(), s])
+                }
                 ("claude", Some(s)) => args.extend(["--resume".to_string(), s]),
                 ("claude", None) => {
                     let s = new_session_id();
@@ -1474,6 +1551,7 @@ fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             clients: Vec::new(),
             front: hello.front,
             session: m.session,
+            own_session: None,
             status: "unknown".into(),
             dirty: true,
             agent_seen: hello.front > 0 && hello.front != hello.pid,
@@ -2039,13 +2117,14 @@ pub fn serve() {
             }
         }
     });
-    // 화면이 바뀐 자리의 상태를 다시 매긴다. 셸 자리의 폴더가 바뀌면 (2초마다 본다) 복구 기록을 고친다.
+    // 화면이 바뀐 자리의 상태를 다시 매긴다. 셸 자리의 폴더나 Claude 자리의 대화가 바뀌면 (2초마다 본다) 복구 기록을 고친다.
     std::thread::spawn(|| {
         let mut dirs = HashMap::new();
         for tick in 0u64.. {
             std::thread::sleep(DETECT_EVERY);
             if tick % 8 == 7 {
                 follow_dirs(&mut dirs);
+                follow_claudes();
             }
             let k = keep();
             let slots: Vec<Arc<Slot>> = k.slots.lock_ok().clone();
@@ -3458,6 +3537,89 @@ mod tests {
             a(&["--dangerously-skip-permissions", "--model=opus"])
         );
         assert_eq!(base_args(&a(&["--session-id=1", "--continue", "-a", "never"])), a(&["-a", "never"]));
+    }
+
+    /// Claude가 스스로 적은 대화 번호를 읽는다. 지난 프로세스가 남긴 파일, 반쯤 쓴 파일, 이상한 번호는 안 믿는다
+    #[test]
+    fn reads_the_session_claude_wrote() {
+        let dir = std::env::temp_dir().join(format!("skein-claude-sessions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let put = |pid: i32, text: &str| std::fs::write(dir.join(format!("{pid}.json")), text).unwrap();
+        put(7, r#"{"pid":7,"sessionId":"fce799e2-c659-4c06-8585-421b50f86aa8","cwd":"/w"}"#);
+        put(8, r#"{"pid":8,"sess"#);
+        put(9, r#"{"pid":9,"sessionId":"--resume"}"#);
+        assert_eq!(claude_session(&dir, 7, now - 5).as_deref(), Some("fce799e2-c659-4c06-8585-421b50f86aa8"));
+        assert_eq!(claude_session(&dir, 7, now + 60), None, "프로세스보다 먼저 쓴 파일");
+        assert_eq!(claude_session(&dir, 8, now - 5), None, "반쯤 쓴 파일");
+        assert_eq!(claude_session(&dir, 9, now - 5), None, "이상한 번호");
+        assert_eq!(claude_session(&dir, 10, now - 5), None, "없는 파일");
+        let _ = std::fs::remove_dir_all(&dir);
+        // 이 시험이 뜬 때는 지금보다 앞이고 하루 안이다
+        let me = born(std::process::id() as i32).expect("뜬 때");
+        assert!(me <= now + 1 && me + 86400 > now, "{me} {now}");
+    }
+
+    /// 자리의 Claude를 `/exit`하고 남은 셸에서 `claude`를 직접 쳐도 키퍼가 새 대화를 따라가고, 홀더까지 죽으면(맥을 다시 켠 것처럼)
+    /// 예전 대화가 아니라 새 대화로 복구한다. 아무 말도 안 한 새 대화도 에러 없이 뜬다:
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test follows_a_hand_typed_claude -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn follows_a_hand_typed_claude() {
+        let cwd = std::env::var("GGL_KEEP_CWD").expect("GGL_KEEP_CWD");
+        let dir = test_keep("handtyped");
+        let started = Instant::now();
+        let mut log = Vec::new();
+        let (id, first) = claude_with_a_transcript(&cwd, &mut log, started);
+        let info = |id: &str| list().unwrap().into_iter().find(|p| p.id == id);
+        let say = |text: &str| {
+            write(&id, text).unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            write(&id, "\r").unwrap();
+        };
+        let until = |secs: u64, ok: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(secs);
+            while !ok() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            ok()
+        };
+        say("/exit");
+        let left = until(20, &|| info(&id).is_some_and(|p| !p.busy));
+        // 이 맥은 zsh가 뜨는 데 3~4초라 셸이 뜬 것을 보고 친다
+        write(&id, "echo ready-$((40+2))\r").unwrap();
+        let ready = wait_screen(&id, "ready-42", 15).contains("ready-42");
+        say("claude --model haiku");
+        let followed = until(40, &|| info(&id).is_some_and(|p| p.busy && p.session.as_deref().is_some_and(|s| s != first)));
+        let second = info(&id).and_then(|p| p.session);
+        // 아무 말도 안 한 채로 홀더가 죽는다
+        let die = |log: &mut Vec<String>| {
+            let holder = holder_pid(&id).expect("홀더");
+            unsafe { libc::kill(holder, libc::SIGKILL) };
+            wait_new_holder(&id, holder, 15).and_then(|_| wait_status(&id, &["idle", "done"], 40, log, started))
+        };
+        let empty = die(&mut log);
+        let empty_screen = screen(&id, false).unwrap_or_default();
+        // 말을 한 뒤에 홀더가 죽는다
+        std::thread::sleep(Duration::from_secs(2));
+        say("2+3은? 숫자만 답해");
+        let answered = wait_status(&id, &["done"], 90, &mut log, started).is_some();
+        let record = std::fs::read_to_string(dir.join("slots.json")).unwrap_or_default();
+        let back = die(&mut log);
+        std::thread::sleep(Duration::from_secs(3));
+        let shown = screen(&id, false).unwrap_or_default();
+        kill(&id).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        println!("{}\n대화 번호: 처음 {first:?} → 직접 친 것 {second:?}\n빈 대화로 복구: {empty:?}\n{empty_screen}", log.join("\n"));
+        println!("기록: {record}\n말한 뒤 복구: {back:?}\n{shown}");
+        assert!(left && ready, "/exit 뒤 셸이 안 남았어요");
+        assert!(followed, "직접 친 Claude의 대화 번호를 못 따라갔어요");
+        assert_eq!(empty.expect("빈 대화도 다시 떠야 해요").session, second);
+        assert!(answered, "답이 안 끝났어요");
+        assert!(record.contains(second.as_deref().unwrap()) && !record.contains(&first), "복구 기록이 새 대화여야 해요");
+        assert_eq!(back.expect("다시 떠야 해요").session, second);
+        assert!(shown.contains("2+3") && !shown.contains("1+1"), "새 대화가 이어져야 해요");
     }
 
     /// Codex 대화 기록에서 이 폴더, 이 자리를 띄운 뒤의 대화 번호를 찾는다 (다른 자리가 쓰는 것은 빼고)
