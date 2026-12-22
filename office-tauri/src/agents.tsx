@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
+import { AskCard } from "./askCard";
 import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
 import { useSpeech } from "./chatter";
@@ -16,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
+  Folder,
   Globe,
   More,
   Pencil,
@@ -245,11 +247,11 @@ export function StatusIcon({ status, small }: { status: Status; small?: boolean 
  * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄 · 퇴근한 줄은 아이콘을 옅게.
  * 전에는 상태 점과 회사 아이콘이 따로 서서 한 줄에 표시가 둘이었다. 맥박은 링이 링 색으로 퍼진다 (일하는 중 · 안 읽음 · 허락 기다림).
  */
-function RowMark({ kind, status, bg }: { kind: Kind; status: Status | "sleeping"; bg?: boolean }) {
+function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status | "sleeping"; bg?: boolean; big?: boolean }) {
   return (
-    <span className={`rm ${status}${bg ? " bg" : ""}`}>
-      <KindMark kind={kind} size={13} />
-      {PULSE.has(status) && <PulseRing />}
+    <span className={`rm ${status}${bg ? " bg" : ""}${big ? " big" : ""}`}>
+      <KindMark kind={kind} size={big ? 26 : 13} />
+      {!big && PULSE.has(status) && <PulseRing />}
       {(status === "blocked" || status === "done") && <i className={`rm-bd ${status}`} />}
     </span>
   );
@@ -1103,112 +1105,105 @@ function GroupMenu(
     if (how === "sleep") props.onSleep(panes);
     if (how === "end") panes.forEach(props.onEnd);
   };
+  if (asking)
+    return (
+      <AskCard
+        box={box}
+        icon={
+          <span className="ask-icon">
+            <Folder size={20} />
+          </span>
+        }
+        title={`${name} 빼기`}
+        sub={`에이전트 ${leads.length}명도 같이 끝나요${busy ? ` · ${busy}명은 일하는 중` : ""}`}
+        onClose={onClose}
+      >
+        <div className={`ask-btns${canSleep ? " stack" : ""}`}>
+          {canSleep && (
+            <button type="button" className="primary" onClick={remove("sleep")} autoFocus title="나중에 퇴근 창에서 같은 대화로 깨울 수 있어요">
+              퇴근하고 빼기
+            </button>
+          )}
+          <button type="button" className={canSleep ? "danger soft" : "danger"} onClick={remove("end")} autoFocus={!canSleep}>
+            종료하고 빼기
+          </button>
+          <button type="button" onClick={onClose}>
+            취소
+          </button>
+        </div>
+      </AskCard>
+    );
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${name} 메뉴`}>
-      {asking ? (
-        <div className="menu-ask">
-          <b>{name} 빼기</b>
-          <span>
-            여기서 에이전트 {leads.length}명이 일해요{busy ? ` (지금 일하는 중 ${busy}명)` : ""}. 에이전트를 끝내야 목록에서 빠져요. 폴더는
-            그대로예요.
-            {canSleep && " 퇴근시키면 나중에 퇴근 명부에서 같은 대화로 깨울 수 있어요."}
-          </span>
-          <span className="confirm-btns">
-            {canSleep && (
-              <button type="button" className="pill dark" onClick={remove("sleep")} autoFocus>
-                <Leave size={13} /> 퇴근하고 빼기
-              </button>
-            )}
-            <button type="button" className="pill danger" onClick={remove("end")} autoFocus={!canSleep}>
-              <Power size={13} /> 종료하고 빼기
-            </button>
-            <button type="button" className="pill" onClick={onClose}>
-              그만두기
-            </button>
-          </span>
-        </div>
+      {notify && list.length > 0 && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            setSettings({ notifyMuted: muted ? notifyMuted.filter((n) => n !== name) : [...notifyMuted, name] });
+          }}
+          title="Skein 창이 뒤에 있을 때 이 프로젝트의 에이전트가 허락을 기다리거나 일을 끝내면 맥 알림으로 알려요"
+        >
+          {muted ? <Bell size={14} /> : <BellOff size={14} />} {muted ? "알림 다시 켜기" : "이 프로젝트 알림 끄기"}
+        </button>
+      )}
+      {/* 터미널만 있는 묶음(더한 프로젝트도, 에이전트도 없음)은 뺄 것이 없다: 터미널을 끄면 사라진다 */}
+      {notify && list.length > 0 && (root || leads.length > 0) && <hr />}
+      {!root && leads.length === 0 ? null : leads.length === 0 ? (
+        <button type="button" role="menuitem" className="danger" onClick={remove("list")} title="목록에서만 빼요. 폴더는 그대로예요">
+          <Trash size={14} /> 프로젝트 빼기
+        </button>
       ) : (
-        <>
-          {notify && list.length > 0 && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onClose();
-                setSettings({ notifyMuted: muted ? notifyMuted.filter((n) => n !== name) : [...notifyMuted, name] });
-              }}
-              title="Skein 창이 뒤에 있을 때 이 프로젝트의 에이전트가 허락을 기다리거나 일을 끝내면 맥 알림으로 알려요"
-            >
-              {muted ? <Bell size={14} /> : <BellOff size={14} />} {muted ? "알림 다시 켜기" : "이 프로젝트 알림 끄기"}
-            </button>
-          )}
-          {/* 터미널만 있는 묶음(더한 프로젝트도, 에이전트도 없음)은 뺄 것이 없다: 터미널을 끄면 사라진다 */}
-          {notify && list.length > 0 && (root || leads.length > 0) && <hr />}
-          {!root && leads.length === 0 ? null : leads.length === 0 ? (
-            <button type="button" role="menuitem" className="danger" onClick={remove("list")} title="목록에서만 빼요. 폴더는 그대로예요">
-              <Trash size={14} /> 프로젝트 빼기
-            </button>
-          ) : (
-            <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)} title="여기서 일하는 에이전트도 끝내야 빠져요">
-              <Trash size={14} /> 프로젝트 빼기…
-            </button>
-          )}
-        </>
+        <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)} title="목록에서만 빼요. 폴더는 그대로예요. 여기서 일하는 에이전트도 끝내야 빠져요">
+          <Trash size={14} /> 프로젝트 빼기…
+        </button>
       )}
     </div>
   );
 }
 
-/** 끝낸 대화를 다시 여는 명령 (모르는 종류는 말하지 않는다) */
-const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume" };
-
-/** 지금 상태에서 종료하면 무엇이 멈추는지 한 줄 (`EndAsk`) */
+/** 지금 상태에서 종료하면 무엇이 멈추는지 한 줄 (`EndAsk`). 멈출 것이 없으면 묻기만 한다 */
 function endEffect({ lead: d, helpers }: Agent): string {
   const busy = helpers.filter((h) => h.status === "working").length;
-  if (d.status === "working") return "하던 일을 멈추고 종료해요.";
-  if (d.status === "blocked") return "허락을 기다리던 일을 멈추고 종료해요.";
-  if (busy) return `일하는 팀원 ${busy}명도 같이 멈춰요.`;
-  if (d.bg) return `뒤에서 도는 일 ${d.bg}개도 같이 꺼져요.`;
-  if (d.status === "done") return "아직 안 읽은 보고가 있어요.";
-  if (d.status === "idle") return "쉬는 중이라 멈추는 일은 없어요.";
-  return "에이전트를 끝내요.";
+  if (d.status === "working") return "종료하면 하던 일이 멈춰요";
+  if (d.status === "blocked") return "종료하면 허락을 기다리던 일이 멈춰요";
+  if (busy) return `일하는 팀원 ${busy}명도 같이 멈춰요`;
+  if (d.bg) return `뒤에서 도는 일 ${d.bg}개도 같이 꺼져요`;
+  if (d.status === "done") return "아직 안 읽은 보고가 있어요";
+  return "종료할까요?";
 }
 
 /**
- * 「에이전트 종료」를 누르면 메뉴 자리에서 한 번 더 묻는 칸. 목록 줄 · 퇴근한 줄 · 탭의 메뉴가 같이 쓴다.
- * 머리는 목록 줄과 같은 상태 링, 글은 지금 상태에서 멈추는 것과 다시 여는 법 (2026-12-21 「종료, 취소로 나오게 해주고 모달좀 지금 상태에
- * 맞게」: 전에는 세 곳에 따로 적혀 있었고, 쉬든 뒤에서 일이 돌든 거의 같은 글에 Codex도 claude --resume이라고 했다)
+ * 「에이전트 종료」를 누르면 화면 가운데 카드로 한 번 더 묻는다. 목록 줄 · 퇴근한 줄 · 탭의 메뉴가 같이 쓴다.
+ * 그림은 목록 줄과 같은 상태 링을 크게, 글은 지금 상태에서 멈추는 것 한 줄 (2026-12-21 「종료, 취소로 나오게 해주고 모달좀 지금 상태에
+ * 맞게」 → 2026-12-22 「새 모양이 마음에 안들어」: 메뉴 자리의 작은 칸에 상태 글과 다시 여는 명령까지 적던 것을 시안 A로)
  */
-export function EndAsk(props: { of: Agent | Sleeper; onEnd: () => void; onClose: () => void }) {
+export function EndAsk(props: { of: Agent | Sleeper; box: React.Ref<HTMLDivElement>; onEnd: () => void; onClose: () => void }) {
   const { of } = props;
   const agent = "lead" in of ? of : null;
   const { kind, title } = "lead" in of ? of.lead : of;
-  const resume = RESUME[kind];
   return (
-    <div className="menu-ask end-ask">
-      <span className="end-ask-head">
-        <RowMark kind={kind} status={agent ? agent.lead.status : "sleeping"} bg={!!agent && inBackground(agent.lead)} />
-        <b>{title}</b>
-      </span>
-      <span>{agent ? endEffect(agent) : "퇴근 명부에서 빠져요."}</span>
-      {resume && (
-        <small>
-          <code>{resume}</code>으로 다시 열 수 있어요.
-        </small>
-      )}
-      <span className="confirm-btns">
-        <button type="button" className="pill danger" onClick={props.onEnd} autoFocus>
-          <Power size={13} /> 종료
+    <AskCard
+      box={props.box}
+      icon={<RowMark big kind={kind} status={agent ? agent.lead.status : "sleeping"} bg={!!agent && inBackground(agent.lead)} />}
+      title={title}
+      sub={agent ? endEffect(agent) : "퇴근 명부에서 빠져요"}
+      onClose={props.onClose}
+    >
+      <div className="ask-btns">
+        <button type="button" className="danger" onClick={props.onEnd} autoFocus>
+          종료
         </button>
-        <button type="button" className="pill" onClick={props.onClose}>
+        <button type="button" onClick={props.onClose}>
           취소
         </button>
-      </span>
-    </div>
+      </div>
+    </AskCard>
   );
 }
 
-/** 퇴근한 줄의 … 메뉴: 깨우기 · 에이전트 종료 (퇴근 명부에서 빼기 = 다시 깨울 수 없다, 메뉴 안에서 한 번 더 묻는다) */
+/** 퇴근한 줄의 … 메뉴: 깨우기 · 에이전트 종료 (퇴근 명부에서 빼기 = 다시 깨울 수 없다, `EndAsk`로 한 번 더 묻는다) */
 function SleeperMenu(props: {
   s: Sleeper;
   at: DOMRect;
@@ -1224,27 +1219,22 @@ function SleeperMenu(props: {
     onClose();
     f();
   };
+  if (asking) return <EndAsk of={s} box={box} onEnd={run(() => props.onEnd(s))} onClose={onClose} />;
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${s.title} 메뉴`}>
-      {asking ? (
-        <EndAsk of={s} onEnd={run(() => props.onEnd(s))} onClose={onClose} />
-      ) : (
-        <>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={props.waking !== null}
-            onClick={run(() => props.onWake(s))}
-            title="같은 대화로 같은 자리에 다시 열어요"
-          >
-            <Alarm size={14} /> 깨우기
-          </button>
-          <hr />
-          <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
-            <Power size={14} /> 에이전트 종료
-          </button>
-        </>
-      )}
+      <button
+        type="button"
+        role="menuitem"
+        disabled={props.waking !== null}
+        onClick={run(() => props.onWake(s))}
+        title="같은 대화로 같은 자리에 다시 열어요"
+      >
+        <Alarm size={14} /> 깨우기
+      </button>
+      <hr />
+      <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+        <Power size={14} /> 에이전트 종료
+      </button>
     </div>
   );
 }
@@ -1265,32 +1255,27 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
     f();
   };
 
+  if (asking) return <EndAsk of={agent} box={box} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />;
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${desk.title} 메뉴`}>
-      {asking ? (
-        <EndAsk of={agent} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />
-      ) : (
+      {/* 구분선은 위에 보기가 있을 때만 (2026-12-17 「이렇게 하나만 있으면 구분선 없애줘」) */}
+      {desk.can_sleep && (
         <>
-          {/* 구분선은 위에 보기가 있을 때만 (2026-12-17 「이렇게 하나만 있으면 구분선 없애줘」) */}
-          {desk.can_sleep && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={leaving.length > 0}
-                onClick={run(() => props.onSleep([pane]))}
-                title="Ctrl+C로 닫고, 퇴근 목록에서 같은 대화로 다시 깨울 수 있어요"
-              >
-                <Leave size={14} /> 퇴근시키기
-              </button>
-              <hr />
-            </>
-          )}
-          <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
-            <Power size={14} /> 에이전트 종료
+          <button
+            type="button"
+            role="menuitem"
+            disabled={leaving.length > 0}
+            onClick={run(() => props.onSleep([pane]))}
+            title="Ctrl+C로 닫고, 퇴근 목록에서 같은 대화로 다시 깨울 수 있어요"
+          >
+            <Leave size={14} /> 퇴근시키기
           </button>
+          <hr />
         </>
       )}
+      <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+        <Power size={14} /> 에이전트 종료
+      </button>
     </div>
   );
 }

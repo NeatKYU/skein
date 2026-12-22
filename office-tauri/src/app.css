@@ -53,6 +53,10 @@
   --web: #0f8a99;
   --mcp: #b0428f;
   --danger: #c2413b;
+  /* 카드 창(askCard.tsx)의 빨간 단추: 채운 바탕(흰 글자) · 옅은 바탕과 그 글자 */
+  --danger-fill: #c2413b;
+  --danger-soft: #f3dcda;
+  --danger-ink: #a83530;
   --add: #17663a;
   --del: #a3262b;
   --tag: #8a6a00;
@@ -124,6 +128,9 @@
   --web: #5fd0de;
   --mcp: #f08ad0;
   --danger: #f08a84;
+  --danger-fill: #c8453f;
+  --danger-soft: #56393c;
+  --danger-ink: #f6a09b;
   --add: #8fdcaa;
   --del: #f3a7a7;
   --tag: #f2d36b;
@@ -436,12 +443,6 @@ svg { flex: 0 0 auto; }
 .menu-ask .confirm-btns { flex-wrap: wrap; }
 .menu-key { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .menu-ask code { font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
-/* 에이전트 종료를 묻는 칸 (agents.tsx의 EndAsk): 도크 카드 밖으로 삐져나오지 않는 너비, 머리는 목록 줄과 같은 상태 링 */
-.end-ask { width: 240px; gap: 4px; }
-.end-ask-head { display: flex; align-items: center; gap: 9px; min-width: 0; margin-bottom: 4px; }
-.end-ask-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.end-ask small { color: var(--muted); font-size: 11.5px; }
-.end-ask .confirm-btns { margin-top: 8px; }
 /* 파일 트리의 새 파일 · 새 폴더 이름 칸 (메뉴 안) */
 .menu-ask .menu-input { flex: none; width: 100%; height: 30px; font-size: 12.5px; font-family: inherit; }
 .ib.files-new.open { background: var(--hover); color: var(--text); }
@@ -494,6 +495,11 @@ svg { flex: 0 0 auto; }
 .rm.sleeping svg { opacity: 0.4; }
 .rm-bd { position: absolute; z-index: 1; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
 .rm-bd.done { background: var(--st-done); }
+/* 카드 창의 큰 표시 (askCard.tsx, 에이전트 종료): 같은 링을 두 배로, 맥박은 없다 */
+.rm.big { width: 44px; height: 44px; --rw: 2.25px; }
+.rm.big.working, .rm.big.blocked, .rm.big.done { --rw: 3px; }
+.rm.big.quiet, .rm.big.bg, .rm.big.sleeping { border-width: 2.25px; }
+.rm.big .rm-bd { right: 0; top: 0; width: 11px; height: 11px; }
 /* 퇴근한 에이전트 줄 (agents.tsx의 SleeperRow, P3): 그 프로젝트 안에 흐리게, 깨우기 · 종료는 줄 끝 … 메뉴 (에이전트 줄과 같다) */
 .row.sleeping { cursor: default; }
 .row.sleeping .row-title { color: var(--muted); }
@@ -1185,17 +1191,11 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 }
 .gg-dlg p { margin: 0; }
 .gg-dlg-title { color: var(--text); font-size: 15px; }
-.gg-dlg-sub { color: var(--muted); font-size: 12.5px; }
-.gg-dlg-sub code, .gg-dlg-cmd { font: 12px "SF Mono", ui-monospace, Menlo, monospace; }
+.gg-dlg-cmd { font: 12px "SF Mono", ui-monospace, Menlo, monospace; }
 .gg-dlg-cmd { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
 .gg-dlg-warn { color: var(--danger); }
 .gg-dlg .confirm-btns { justify-content: flex-end; margin-top: 4px; }
 .gg-dlg .pill:disabled { opacity: 0.4; cursor: default; }
-.gg-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.gg-field input {
-  height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: none;
-}
-.gg-field input:focus { border-color: var(--brand); }
 .gg-row .ref { cursor: default; }
 .gg-detail { width: 360px; flex: 0 0 auto; padding: 16px 18px; border-left: 1px solid var(--line); overflow: auto; }
 .gg-d-subject { display: block; font-size: 14px; line-height: 1.45; }
@@ -1453,6 +1453,46 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .ag-add .set-select { flex: 1 1 180px; height: 32px; }
 .ag-scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(20, 16, 12, 0.32); }
 :root[data-theme="dark"] .ag-scrim { background: rgba(0, 0, 0, 0.5); }
+/* 화면 가운데 카드로 묻는 창 (askCard.tsx, 2026-12-22 캔버스 「Skein 시안 모음」 › 모달의 A): 에이전트 종료 · 프로젝트 빼기 · 태그 만들기.
+   그림 · 이름 · 한 줄 · (칸) · 큰 단추. 단추는 나란히 같은 너비, 셋이면 위아래로(.stack) */
+.ask-back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(20, 16, 12, 0.32); }
+:root[data-theme="dark"] .ask-back { background: rgba(0, 0, 0, 0.5); }
+.ask {
+  display: flex; flex-direction: column; align-items: center; width: min(300px, 100%); padding: 26px 18px 18px;
+  border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-lift); text-align: center;
+}
+.ask:has(.ask-form) { width: min(320px, 100%); }
+.ask-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); color: var(--text); }
+.ask h2 {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 14px 0 0; color: var(--text);
+  font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+}
+.ask p { margin: 3px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.5; word-break: keep-all; }
+.ask p.cut { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-form { display: flex; flex-direction: column; align-self: stretch; gap: 8px; margin-top: 18px; }
+.ask-form input {
+  width: 100%; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; outline: none; background: var(--bg);
+  color: var(--text); font: inherit; font-size: 13px;
+}
+.ask-form input::placeholder { color: var(--muted); }
+.ask-form input:focus { border-color: var(--brand); }
+.ask p.ask-bad { margin: 0; color: var(--danger); font-size: 12px; }
+.ask-btns { display: flex; align-self: stretch; gap: 8px; margin-top: 22px; }
+.ask-form .ask-btns { margin-top: 10px; }
+.ask-btns button {
+  flex: 1 1 0; min-width: 0; height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2);
+  color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.ask-btns.stack { flex-direction: column; }
+.ask-btns.stack button { flex: 0 0 38px; }
+.ask-btns button:hover { background: var(--hover); }
+.ask-btns .primary { border-color: transparent; background: var(--text); color: var(--surface); }
+.ask-btns .danger { border-color: transparent; background: var(--danger-fill); color: #fff; }
+.ask-btns .danger.soft { background: var(--danger-soft); color: var(--danger-ink); }
+.ask-btns .primary:hover { background: var(--text); filter: brightness(0.93); }
+.ask-btns .danger:hover { background: var(--danger-fill); filter: brightness(1.08); }
+.ask-btns .danger.soft:hover { background: var(--danger-soft); }
+.ask-btns button:disabled { opacity: 0.4; cursor: default; filter: none; }
 .ag-dialog {
   display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); max-height: min(720px, calc(100vh - 48px)); padding: 22px 22px 18px;
   border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lift); outline: none;

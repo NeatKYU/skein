@@ -377,12 +377,12 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     await write(`  메뉴로 체크아웃 · 브랜치 ${branch()} · ${band()}`);
     (await menuAt(rowWith("feature")!)).find((b) => b.textContent?.startsWith("태그 만들기"))?.click();
     await sleep(500);
-    const input = document.querySelector<HTMLInputElement>(".gg-field input");
+    const input = document.querySelector<HTMLInputElement>(".ask-form input");
     if (!input) return write("  태그 창이 안 열렸어요");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "v9-selftest");
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await sleep(800);
-    document.querySelector<HTMLButtonElement>('.gg-dlg button[type="submit"]')?.click();
+    document.querySelector<HTMLButtonElement>('.ask-form button[type="submit"]')?.click();
     await sleep(2500);
     const tagged = !!rowWith("v9-selftest");
     await write(`  태그 만들기 · ${tagged ? "feature 줄에 v9-selftest 라벨 생김" : "라벨 없음"} · ${band()}`);

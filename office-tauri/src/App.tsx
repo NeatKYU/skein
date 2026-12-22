@@ -1828,12 +1828,7 @@ function TabMenu(props: {
   };
   const key = (id: ShortcutId) => hint(id).trim().slice(1, -1);
   const pane = agent?.pane;
-  if (asking && props.agent && pane)
-    return (
-      <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
-        <EndAsk of={props.agent} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />
-      </div>
-    );
+  if (asking && props.agent && pane) return <EndAsk of={props.agent} box={box} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />;
   return (
     <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
       <button type="button" role="menuitem" onClick={run(() => onCloseTab(tabKey))}>

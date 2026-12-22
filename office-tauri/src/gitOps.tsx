@@ -3,7 +3,9 @@
 // 체크아웃처럼 파일을 바꾸는 작업은, 그 저장소에서 에이전트가 일하고 있으면 바로 하지 않고 한 번 묻는다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loading } from "./agents";
+import { AskCard } from "./askCard";
 import { call } from "./bridge";
+import { TagIcon } from "./icons";
 import type { GitBar, GitItem, GitMenu, GitOp } from "./types";
 
 export type Notice = { title: string; body?: string; error: boolean };
@@ -243,41 +245,44 @@ export function TagDialog(props: { root: string; sha: string; subject: string; o
   };
 
   return (
-    <div className="qo-back" onMouseDown={onClose}>
+    <AskCard
+      icon={
+        <span className="ask-icon">
+          <TagIcon size={20} />
+        </span>
+      }
+      title="태그 만들기"
+      sub={props.subject}
+      subTitle={`${sha.slice(0, 7)} ${props.subject}`}
+      onClose={onClose}
+    >
       <form
-        className="gg-dlg"
-        role="dialog"
-        aria-label="태그 만들기"
-        onMouseDown={(e) => e.stopPropagation()}
+        className="ask-form"
         onSubmit={(e) => {
           e.preventDefault();
           create();
         }}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
-        <b className="gg-dlg-title">태그 만들기</b>
-        <p className="gg-dlg-sub">
-          <code>{sha.slice(0, 7)}</code> {props.subject}
-        </p>
-        <label className="gg-field">
-          <span>이름</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="예: v1.2.0" spellCheck={false} />
-        </label>
-        <label className="gg-field">
-          <span>메시지 (선택, 쓰면 주석 태그)</span>
-          <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="예: 첫 릴리스" />
-        </label>
-        <p className={problem && name ? "gg-dlg-warn" : ""}>{name && problem ? problem : "커밋에 태그를 달아요. 리모트에는 오른쪽 클릭 메뉴의 \"태그 푸시\"로 올려요."}</p>
-        <span className="confirm-btns">
-          <button type="submit" className="pill dark" disabled={!!problem}>
+        <input
+          autoFocus
+          aria-label="태그 이름"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="이름 (예: v1.2.0)"
+          spellCheck={false}
+        />
+        <input aria-label="메시지" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="메시지 (선택)" title="쓰면 주석 태그가 돼요" />
+        {name && problem && <p className="ask-bad">{problem}</p>}
+        <div className="ask-btns">
+          <button type="submit" className="primary" disabled={!!problem}>
             만들기
           </button>
-          <button type="button" className="pill" onClick={onClose}>
-            닫기
+          <button type="button" onClick={onClose}>
+            취소
           </button>
-        </span>
+        </div>
       </form>
-    </div>
+    </AskCard>
   );
 }
 
