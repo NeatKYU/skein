@@ -1,19 +1,19 @@
 // 비교 칸 오른쪽 띠: 파일 전체를 작게 그려서 어디가 바뀌었는지 스크롤하지 않고 한눈에 본다
 // (2026-12-23 「오른쪽에 미리보기 좀 나오게 … 지금은 어딘지 모르고 계속 스크롤 해야함」).
 // 줄마다 들여쓰기 · 길이만큼 막대를 긋고 (코드 모양), 지운 줄은 빨강 · 새 줄은 초록으로 칠한다.
-// 나란히 보기면 왼쪽 줄기 = 전, 오른쪽 줄기 = 후 (편집기처럼 맞은편에만 있는 줄은 빈 자리로 맞춘다). 한 칸 보기면 한 줄기.
+// 나란히 보기든 한 칸 보기든 VS Code 미니맵처럼 한 줄기다 (2026-12-23 「2줄로 나오는데 한줄로 나오게해줘 vscode마냥」).
+// 나란히 보기에서는 지금 파일(후)을 그린다: 고친 줄은 초록, 지우기만 한 줄은 빨강.
 // 지금 보이는 곳은 옅은 상자. 띠를 누르면 그 자리로 (바뀐 곳 가까이면 그 바뀐 곳으로), 끌면 따라 스크롤, 휠도 비교 칸으로 넘긴다.
 // 비교 칸은 줄을 바꾸지 않아서 (lineWrapping 없음) 줄 수만으로 자리를 셈한다.
 import type { Chunk } from "@codemirror/merge";
 import type { Text } from "@codemirror/state";
 
-/** 줄 종류: 그대로 · 새 줄 · 지운 줄 · 빈 자리 (맞은편에만 있는 줄) */
+/** 줄 종류: 그대로 · 새 줄 · 지운 줄 */
 const SAME = 0;
 const ADDED = 1;
 const DELETED = 2;
-const GAP = 3;
 
-/** 한 줄기의 줄들 (종류, 들여쓰기 칸, 글 길이) */
+/** 띠의 줄들 (종류, 들여쓰기 칸, 글 길이) */
 class Column {
   kind: number[] = [];
   indent: number[] = [];
@@ -33,75 +33,52 @@ class Column {
     this.indent.push(ind);
     this.len.push(end - i);
   }
-  gap() {
-    this.kind.push(GAP);
-    this.indent.push(0);
-    this.len.push(0);
-  }
 }
 
 export type DiffRows = {
-  cols: Column[];
+  col: Column;
   count: number;
   /** 바뀐 곳마다 [첫 줄, 끝 줄 다음] (띠의 줄 번호) */
   chunks: [number, number][];
 };
 
-/** 전(a) · 후(b) 글과 바뀐 곳으로 띠의 줄을 만든다. pair = 나란히 보기 (전 · 후 두 줄기, 바뀐 곳은 긴 쪽 줄 수만큼) */
+/** 전(a) · 후(b) 글과 바뀐 곳으로 띠의 줄을 만든다. pair = 나란히 보기 (바뀐 곳은 편집기처럼 긴 쪽 줄 수만큼) */
 export function diffRows(a: Text, b: Text, chunks: readonly Chunk[], pair: boolean): DiffRows {
-  const left = new Column();
-  const right = pair ? new Column() : left;
+  const col = new Column();
   const spans: [number, number][] = [];
-  /** 다음에 볼 줄 번호 (1부터) */
-  let la = 1;
-  let lb = 1;
+  /** 다음에 볼 후(b)의 줄 번호 (1부터) */
+  let next = 1;
   const first = (doc: Text, pos: number) => (pos > doc.length ? doc.lines + 1 : doc.lineAt(pos).number);
-  /** 안 바뀐 줄: a는 toA 앞까지, b는 toB 앞까지 (두 쪽 수는 같다) */
-  const same = (toA: number, toB: number) => {
-    const n = Math.max(toA - la, toB - lb);
-    for (let i = 0; i < n; i++) {
-      if (pair) {
-        if (la + i < toA) left.line(SAME, a.line(la + i).text);
-        else left.gap();
-        if (lb + i < toB) right.line(SAME, b.line(lb + i).text);
-        else right.gap();
-      } else if (lb + i < toB) left.line(SAME, b.line(lb + i).text);
-    }
-    la = toA;
-    lb = toB;
+  /** 안 바뀐 줄은 두 쪽이 같아서 후(b)만 본다 */
+  const same = (to: number) => {
+    for (; next < to; next++) col.line(SAME, b.line(next).text);
   };
   for (const c of chunks) {
     const sA = first(a, c.fromA);
     const sB = first(b, c.fromB);
-    same(sA, sB);
+    same(sB);
     const eA = c.fromA === c.toA ? sA : a.lineAt(c.endA).number + 1;
     const eB = c.fromB === c.toB ? sB : b.lineAt(c.endB).number + 1;
-    const start = left.kind.length;
+    const start = col.kind.length;
     if (pair) {
-      const n = Math.max(eA - sA, eB - sB);
-      for (let i = 0; i < n; i++) {
-        if (sA + i < eA) left.line(DELETED, a.line(sA + i).text);
-        else left.gap();
-        if (sB + i < eB) right.line(ADDED, b.line(sB + i).text);
-        else right.gap();
-      }
+      // 지운 줄과 새 줄이 옆에 나란하니 새 줄을 그리고, 맞은편이 빈 (지우기만 한) 줄만 지운 줄로
+      for (let n = sB; n < eB; n++) col.line(ADDED, b.line(n).text);
+      for (let n = sA + (eB - sB); n < eA; n++) col.line(DELETED, a.line(n).text);
     } else {
       // 한 칸 보기는 지운 줄을 새 줄 위에 펼친다
-      for (let n = sA; n < eA; n++) left.line(DELETED, a.line(n).text);
-      for (let n = sB; n < eB; n++) left.line(ADDED, b.line(n).text);
+      for (let n = sA; n < eA; n++) col.line(DELETED, a.line(n).text);
+      for (let n = sB; n < eB; n++) col.line(ADDED, b.line(n).text);
     }
-    spans.push([start, left.kind.length]);
-    la = eA;
-    lb = eB;
+    spans.push([start, col.kind.length]);
+    next = eB;
   }
-  same(a.lines + 1, b.lines + 1);
-  return { cols: pair ? [left, right] : [left], count: left.kind.length, chunks: spans };
+  same(b.lines + 1);
+  return { col, count: col.kind.length, chunks: spans };
 }
 
-/** 띠 안쪽 여백, 두 줄기 사이, 한 줄이 가장 크게 그려질 높이 (짧은 파일이 늘어나 보이지 않게), 한 줄기 너비에 담을 글자 수 */
+/** 띠 안쪽 여백, 한 줄이 가장 크게 그려질 높이 (짧은 파일이 늘어나 보이지 않게), 띠 너비에 담을 글자 수 */
 const PAD = 5;
 const TOP = 3;
-const SPLIT = 4;
 const MAX_ROW = 3;
 const COLS = 72;
 
@@ -144,45 +121,42 @@ export function mountDiffMap(host: HTMLElement, scroller: HTMLElement, content: 
     row = Math.min(MAX_ROW, (h - TOP * 2) / Math.max(1, rows.count));
     drawn = row * rows.count;
     const bar = row >= 1.5 ? row * 0.66 : row;
-    const n = rows.cols.length;
-    const colW = (w - PAD * 2 - SPLIT * (n - 1)) / n;
+    const col = rows.col;
+    const colW = w - PAD * 2;
     const cw = colW / COLS;
-    rows.cols.forEach((col, ci) => {
-      const x0 = PAD + ci * (colW + SPLIT);
-      const line = (r: number) => {
-        const len = col.len[r];
-        if (!len) return;
-        const x = Math.min(col.indent[r] * cw, colW - 1);
-        g.fillRect(x0 + x, TOP + r * row, Math.max(1, Math.min(len * cw, colW - x)), bar);
-      };
-      // 코드 모양 (안 바뀐 줄)
-      g.fillStyle = ink.code;
-      g.globalAlpha = 0.2;
-      for (let r = 0; r < col.kind.length; r++) if (col.kind[r] === SAME) line(r);
-      // 바뀐 줄: 같은 종류가 이어진 덩어리마다. 1~2줄짜리라 아주 얇으면 꽉 찬 막대로 (긴 파일에서도 보이게)
-      for (let r = 0; r < col.kind.length; ) {
-        const k = col.kind[r];
-        let e = r + 1;
-        while (e < col.kind.length && col.kind[e] === k) e++;
-        if (k === ADDED || k === DELETED) {
-          g.fillStyle = k === ADDED ? ink.add : ink.del;
-          const y = TOP + r * row;
-          const tall = (e - r) * row;
-          if (tall < 3) {
-            g.globalAlpha = 0.9;
-            const hh = Math.max(2, tall);
-            g.fillRect(x0, y + (tall - hh) / 2, colW, hh);
-          } else {
-            // 덩어리는 그 색으로 칠하고 그 안의 코드 모양은 더 진하게
-            g.globalAlpha = 0.5;
-            g.fillRect(x0, y, colW, tall);
-            g.globalAlpha = 1;
-            for (let i = r; i < e; i++) line(i);
-          }
+    const line = (r: number) => {
+      const len = col.len[r];
+      if (!len) return;
+      const x = Math.min(col.indent[r] * cw, colW - 1);
+      g.fillRect(PAD + x, TOP + r * row, Math.max(1, Math.min(len * cw, colW - x)), bar);
+    };
+    // 코드 모양 (안 바뀐 줄)
+    g.fillStyle = ink.code;
+    g.globalAlpha = 0.2;
+    for (let r = 0; r < rows.count; r++) if (col.kind[r] === SAME) line(r);
+    // 바뀐 줄: 같은 종류가 이어진 덩어리마다. 1~2줄짜리라 아주 얇으면 꽉 찬 막대로 (긴 파일에서도 보이게)
+    for (let r = 0; r < rows.count; ) {
+      const k = col.kind[r];
+      let e = r + 1;
+      while (e < rows.count && col.kind[e] === k) e++;
+      if (k !== SAME) {
+        g.fillStyle = k === ADDED ? ink.add : ink.del;
+        const y = TOP + r * row;
+        const tall = (e - r) * row;
+        if (tall < 3) {
+          g.globalAlpha = 0.9;
+          const hh = Math.max(2, tall);
+          g.fillRect(PAD, y + (tall - hh) / 2, colW, hh);
+        } else {
+          // 덩어리는 그 색으로 칠하고 그 안의 코드 모양은 더 진하게
+          g.globalAlpha = 0.5;
+          g.fillRect(PAD, y, colW, tall);
+          g.globalAlpha = 1;
+          for (let i = r; i < e; i++) line(i);
         }
-        r = e;
       }
-    });
+      r = e;
+    }
     g.globalAlpha = 1;
   };
 
