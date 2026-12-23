@@ -2,11 +2,12 @@
 // 편집기 테마와 같은 색, 같은 문법 색칠. 안 바뀐 부분도 접지 않고 다 보이고, ↑↓로 바뀐 곳 사이를 오간다. 읽기만 한다.
 // (2026-12-11 「눌러서 펼치기 그런거 필요없고 그냥 펼쳐져있는 상태로」: 전에는 안 바뀐 긴 부분을 접고 단추로 오갔다)
 // 그림은 글 대신 전 | 후 그림을 나란히 (ImageDiff.tsx).
+// 오른쪽 띠에 파일 전체 모양과 바뀐 곳을 작게 그려서 스크롤하지 않고도 어디가 바뀌었는지 본다 (diffMap.ts).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
-import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
+import { getChunks, getOriginalDoc, MergeView, unifiedMergeView } from "@codemirror/merge";
 import { Loading } from "../agents";
 import { call } from "../bridge";
 import { FileTypeIcon } from "../fileIcons";
@@ -14,6 +15,7 @@ import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, FileIcon, Picture, Spar
 import { hint, hit } from "../shortcuts";
 import { Splitter } from "../split";
 import type { Changed, Opened } from "../types";
+import { diffRows, mountDiffMap } from "./diffMap";
 import { diffColors, fontTheme } from "./extensions";
 import ImageDiff from "./ImageDiff";
 import { imageType, previewKind } from "./Preview";
@@ -80,6 +82,8 @@ export default function GitDiff(props: Props) {
   const { root, file, sha, appDark } = props;
   const box = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  /** 오른쪽 띠 (파일 전체 모양 + 바뀐 곳) */
+  const mapHost = useRef<HTMLDivElement>(null);
   const [texts, setTexts] = useState<Texts | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 나란히(왼쪽 전, 오른쪽 후) 또는 한 칸(지운 줄과 새 줄을 위아래로) */
@@ -158,7 +162,19 @@ export default function GitDiff(props: Props) {
         pairLeft.current.style.flex = `0 0 ${props.pairPct}%`;
         setPairHost(handle);
         setChunks(mv.chunks.length);
-        destroy = () => mv.destroy();
+        const unmap = mapHost.current
+          ? mountDiffMap(
+              mapHost.current,
+              mv.dom,
+              mv.dom.querySelector(".cm-mergeViewEditors") ?? mv.dom,
+              diffRows(mv.a.state.doc, mv.b.state.doc, mv.chunks, true),
+              mapped,
+            )
+          : () => {};
+        destroy = () => {
+          unmap();
+          mv.destroy();
+        };
       } else {
         const view = new EditorView({
           parent: el,
@@ -169,8 +185,21 @@ export default function GitDiff(props: Props) {
         });
         target.current = view;
         scroller.current = view.scrollDOM;
-        setChunks(getChunks(view.state)?.chunks.length ?? 0);
-        destroy = () => view.destroy();
+        const list = getChunks(view.state)?.chunks ?? [];
+        setChunks(list.length);
+        const unmap = mapHost.current
+          ? mountDiffMap(
+              mapHost.current,
+              view.scrollDOM,
+              view.contentDOM,
+              diffRows(getOriginalDoc(view.state), view.state.doc, list, false),
+              mapped,
+            )
+          : () => {};
+        destroy = () => {
+          unmap();
+          view.destroy();
+        };
       }
       // 처음 바뀐 곳으로 (줄 높이를 잰 뒤에)
       at.current = -1;
@@ -192,13 +221,26 @@ export default function GitDiff(props: Props) {
     if (pairLeft.current) pairLeft.current.style.flex = `0 0 ${props.pairPct}%`;
   }, [props.pairPct, pairHost]);
 
-  /** 다음(이전) 바뀐 곳으로. 비교 칸 안만 스크롤한다 (편집기의 scrollIntoView는 바깥 화면까지 밀어 올린다). */
+  /** 다음(이전) 바뀐 곳으로 */
+  /** 오른쪽 띠에서 누른 것: 바뀐 곳으로 가기, 또는 옮긴 자리 위의 마지막 바뀐 곳 (다음 ↓가 그 아래로) */
+  const mapped = {
+    chunk: (k: number) => goTo(k),
+    passed: (k: number) => {
+      at.current = k;
+    },
+  };
   const go = (dir: 1 | -1) => {
+    const v = target.current;
+    const n = v ? (getChunks(v.state)?.chunks.length ?? 0) : 0;
+    if (n) goTo((at.current + dir + n) % n);
+  };
+  /** k번째 바뀐 곳으로. 비교 칸 안만 스크롤한다 (편집기의 scrollIntoView는 바깥 화면까지 밀어 올린다). */
+  const goTo = (k: number) => {
     const v = target.current;
     const box = scroller.current;
     const list = v ? (getChunks(v.state)?.chunks ?? []) : [];
-    if (!v || !box || list.length === 0) return;
-    at.current = (at.current + dir + list.length) % list.length;
+    if (!v || !box || !list[k]) return;
+    at.current = k;
     const pos = Math.min(list[at.current].fromB, v.state.doc.length);
     v.dispatch({ selection: { anchor: pos } });
     v.requestMeasure({
@@ -355,7 +397,7 @@ export default function GitDiff(props: Props) {
           <span>{sha ? "이 커밋 후" : "지금 파일"}</span>
         </div>
       )}
-      <div className="gd-body">
+      <div className={`gd-body${pic ? "" : " mapped"}`}>
         {pic ? (
           <div className="gd-view">
             <ImageDiff
@@ -382,6 +424,7 @@ export default function GitDiff(props: Props) {
         {/* 나란히 표시는 앞말을 붙인 이름으로: 그냥 `side`는 옆 패널의 `.side { display: flex }`에 걸려서
             두 편집기가 반반이 아니라 글 길이만큼만 넓어졌다 (짧은 파일이면 왼쪽에 좁게 붙었다, 2026-12-11) */}
         <div className={`gd-view${sideBySide ? " gd-pair" : ""}`} ref={host} hidden={pic || !texts || !!error} />
+        <div className="gd-map" ref={mapHost} hidden={pic || !texts || !!error} aria-hidden="true" />
         {pairHost &&
           createPortal(
             <Splitter

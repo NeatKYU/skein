@@ -1093,12 +1093,22 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .gd-name span { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
 .gd-what { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
 .gd-count { color: var(--text-2); font-size: 11.5px; white-space: nowrap; margin-right: 4px; }
-.gd-sides { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; }
+.gd-sides { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; padding-right: var(--gd-map); border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; }
 .gd-sides span { padding: 3px 14px; }
 .gd-sides span + span { border-left: 1px solid var(--line); }
 .gd-body { position: relative; flex: 1; min-height: 0; }
 .gd-view { position: absolute; inset: 0; overflow: hidden; }
 .gd-view[hidden] { display: none; }
+/* 오른쪽 띠: 파일 전체 모양 + 바뀐 곳 (diffMap.ts). 편집기 칸은 띠 너비만큼 비킨다 */
+.gd { --gd-map: 64px; }
+.gd-body.mapped > .gd-view { right: var(--gd-map); }
+.gd-map { position: absolute; top: 0; right: 0; bottom: 0; width: var(--gd-map); border-left: 1px solid var(--line); cursor: pointer; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.gd-map[hidden] { display: none; }
+.gd-map canvas { display: block; }
+.gd-map-view { position: absolute; left: 1px; right: 1px; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); pointer-events: none; }
+.gd-map-view[hidden] { display: none; }
+.gd-map:hover .gd-map-view { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.gd-map.drag .gd-map-view { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .gd-view .cm-mergeView { height: 100%; overflow: auto; }
 /* 나란히 볼 때 두 편집기 사이: 가는 선 + 끄는 손잡이 (split.tsx의 Splitter) */
 .gd-pair-split { display: flex; flex: 0 0 1px; background: var(--line); }

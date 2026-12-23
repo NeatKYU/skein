@@ -569,12 +569,17 @@ function gitBar(): GitBar {
 
 /** 비교 칸 시험용: 같은 파일의 전·후 (몇 줄을 고치고, 지우고, 더했다) */
 function sample(path: string, after: boolean): string {
+  // 함수 36개(약 260줄)에 바뀐 곳 넷: 위쪽 값 바꿈, 가운데 함수 하나 지움, 아래쪽 줄 넣음, 끝쪽 한 줄 바꿈 (비교 칸 오른쪽 띠를 보려고 길고 들쭉날쭉하게)
   const lines: string[] = [`// ${path}`, `import { useState } from "react";`, ""];
-  for (let i = 1; i <= 80; i++) {
-    if (i === 12) lines.push(after ? `export const LIMIT = 600; // 한 번에 읽는 커밋 수` : `export const LIMIT = 300;`);
-    else if (i === 40 && !after) lines.push(`function old${i}() { return ${i}; } // 지운 줄`);
-    else if (i === 41 && after) lines.push(`function added${i}() {`, `  return ${i} * 2; // 새로 넣은 줄`, `}`);
-    else lines.push(`export function line${i}(n: number): number { return n + ${i}; }`);
+  lines.push(after ? `export const LIMIT = 600; // 한 번에 읽는 커밋 수` : `export const LIMIT = 300;`, "");
+  for (let f = 1; f <= 36; f++) {
+    if (f === 14 && after) continue;
+    lines.push(`export function step${f}(n: number): number {`);
+    for (let k = 1; k <= 1 + ((f * 7) % 5); k++) lines.push(`  const v${k} = n * ${k} + ${f};${k === 1 ? " // 처음 값" : ""}`);
+    if (f % 3 === 0) lines.push(`  if (n > ${f}) {`, `    for (let i = 0; i < n; i++) n -= i;`, `    return v1;`, `  }`);
+    if (f === 14) lines.push(`  return old${f}(n); // 지운 함수`);
+    if (f === 22 && after) lines.push(`  if (v1 < 0) {`, `    // 새로 넣은 줄`, `    return 0;`, `  }`);
+    lines.push(f === 31 ? (after ? `  return v1 * 2; // 바꾼 줄` : `  return v1;`) : `  return n + ${f};`, "}", "");
   }
   return lines.join("\n") + "\n";
 }
