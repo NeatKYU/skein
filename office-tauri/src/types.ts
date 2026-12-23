@@ -1,4 +1,4 @@
-// Rust 쪽 office.rs, sleep.rs, git.rs, activity.rs의 구조와 같다.
+// Rust 쪽 office.rs, git.rs, activity.rs의 구조와 같다.
 /** 에이전트 종류: claude, codex, 목록(agents.rs)의 다른 에이전트 id, 직접 추가한 에이전트 id(custom-…), other (모르는 것) */
 export type Kind = string;
 
@@ -38,8 +38,6 @@ export type Desk = {
   cwd: string;
   /** 이 에이전트가 쓰는 메모리 (MB). 팀원은 팀장 안에서 돌아서 없다. */
   mem_mb: number | null;
-  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 팀원 없음, 뒤에서 도는 일 없음) */
-  can_sleep: boolean;
   session: string | null;
   /** 뒤에서 도는 일의 수 (Claude의 뒤로 돌린 명령 · Monitor, Codex background terminal). 쉬는 중이어도 0이 아니면 쉬는 중과 다르게 그린다 */
   bg?: number;
@@ -51,19 +49,6 @@ export type Room = {
   lead: Desk;
   desks: Desk[];
   done_helpers: number;
-};
-
-export type Sleeper = {
-  pane: string;
-  session: string;
-  title: string;
-  project: string;
-  kind: Kind;
-  /** 퇴근한 시각 (유닉스 초) */
-  slept_at: number;
-  saved_mb: number;
-  /** 일하던 폴더 (그 프로젝트 묶음의 + 로 띄울 곳). 예전 명부에는 없다 */
-  cwd?: string;
 };
 
 /** 키퍼의 셸 자리 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다 */
@@ -82,9 +67,8 @@ export type Office = {
   rooms: Room[];
   /** 팀원 없이 혼자 일하는 에이전트 */
   shared: Desk[];
-  sleepers: Sleeper[];
   shells: Shell[];
-  /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
+  /** 떠 있는 에이전트가 쓰는 메모리 합 (MB) */
   payroll_mb: number;
   /** 이 맥의 메모리 (MB). 에이전트 메모리가 4분의 1을 넘으면 상태 줄에서 칠한다 */
   ram_mb: number;
@@ -106,15 +90,6 @@ export type Account = {
   plan: string;
   current: boolean;
   usage: { fetched_at: number; limits: Limit[]; error: string | null } | null;
-};
-
-/** 퇴근시키기 결과 하나 */
-export type Outcome = {
-  pane: string;
-  title: string;
-  ok: boolean;
-  message: string;
-  saved_mb: number;
 };
 
 // ── 활동 (대화 기록 끝부분) ──
@@ -381,8 +356,6 @@ export type LedgerTalk = {
   files: number;
   /** 지금 떠 있는 에이전트 (목록 id) */
   agent: string | null;
-  /** 퇴근한 에이전트 (자리) */
-  sleeper: string | null;
 };
 
 export type LedgerItem = {

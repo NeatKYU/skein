@@ -23,7 +23,6 @@ const talk = (id: string, title: string, root: string, ago: number, more: Partia
   reply: "다 했어요.",
   files: 4,
   agent: null,
-  sleeper: null,
   ...more,
 });
 

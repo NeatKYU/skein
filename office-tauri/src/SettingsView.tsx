@@ -1001,7 +1001,7 @@ function LaunchExtra({ kind }: { kind: "claude" | "codex" }) {
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.currentTarget.blur(), save())}
         />
       </label>
-      <code className="set-cmd" title="+ 로 새로 켤 때 실제로 치는 명령. 깨우기는 처음 켤 때의 옵션(모델도)을 그대로 써요">
+      <code className="set-cmd" title="+ 로 새로 켤 때 실제로 치는 명령. 맥을 다시 켜서 복구할 때는 처음 켤 때의 옵션(모델도)을 그대로 써요">
         $ {command}
       </code>
     </>

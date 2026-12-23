@@ -8,7 +8,7 @@ import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useMenuBox, useShowBusy } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, shellName, useMenuBox, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -51,10 +51,9 @@ import {
   Reopen,
   Terminal,
   TextSearch,
-  Leave,
 } from "./icons";
 import { DiskItem } from "./disk";
-import type { Activity, Agent, FileFlags, FileRef, LedgerItem, LedgerTalk, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
+import type { Activity, Agent, FileFlags, FileRef, LedgerItem, LedgerTalk, Office, OpenRequest, Project, Tab } from "./types";
 /** 일 장부 (실험실, `labLedger`): 켜고 열 때만 불러온다 */
 const LedgerView = lazy(() => import("./Ledger").then((m) => ({ default: m.LedgerView })));
 
@@ -224,9 +223,6 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   /** ⌘P 창: null이면 닫힘, 글이면 처음 검색어 (보통 "") */
   const [quick, setQuick] = useState<string | null>(null);
-  /** 퇴근 창 (모두 퇴근 · 퇴근 명부)을 연 단추 자리. 에이전트 패널 머리의 퇴근 단추와 상태 줄의 「퇴근 N」이 같이 쓴다 */
-  const [sleepMenu, setSleepMenu] = useState<DOMRect | null>(null);
-  const toggleSleepMenu = (at: DOMRect) => setSleepMenu((m) => (m ? null : at));
   /** 파일 내용 찾기 패널에 보내는 부탁: `n`이 늘면 찾을 글 칸에 포커스, `seed`가 있으면 그 글로 (편집기에서 고른 글) */
   const [searchAsk, setSearchAsk] = useState<{ n: number; seed: string | null }>({ n: 0, seed: null });
   const [recent, setRecent] = useState<string[]>([]);
@@ -234,10 +230,8 @@ export default function App() {
   const [stamp, setStamp] = useState(0);
   /** 옆 패널 너비 (끌어서 바꾼다) */
   const side = useStoredSize("ggl.sideWidth", 300, 220, () => Math.max(260, Math.min(720, window.innerWidth - 520)));
-  const [leaving, setLeaving] = useState<string[]>([]);
   /** 종료하는 중인 자리들 */
   const [ending, setEnding] = useState<string[]>([]);
-  const [waking, setWaking] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
@@ -972,42 +966,6 @@ export default function App() {
     say(`삭제했어요 · ${base(path)}${dir ? "/" : ""}${kept.length ? ` · 저장 안 한 탭 ${kept.length}개는 남겨 뒀어요` : ""}`);
   };
 
-  // ── 퇴근 · 깨우기 ──
-  const sleep = async (panes: string[]) => {
-    setLeaving(panes);
-    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([p]) => !panes.includes(p))));
-    const out = await call<Outcome[]>("sleep_agents", { panes });
-    setLeaving([]);
-    const ok = out.filter((o) => o.ok);
-    const failed = out.filter((o) => !o.ok);
-    const freed = ok.reduce((n, o) => n + o.saved_mb, 0);
-    if (ok.length) say(`퇴근 ${ok.length}명${freed ? ` · ${mb(freed)} 아낌` : ""}${failed.length ? ` · 못 보낸 에이전트 ${failed.length}명` : ""}`);
-    else if (failed.length === 1) say(`퇴근 못 함: ${failed[0].message}`);
-    setErrors((e) => ({ ...e, ...Object.fromEntries(failed.map((o) => [o.pane, o.message])) }));
-  };
-  const wake = async (s: Sleeper) => {
-    setWaking(s.pane);
-    try {
-      await call("wake", { pane: s.pane });
-      say(`깨웠어요 · ${s.title}`);
-      setErrors(({ [s.pane]: _, ...rest }) => rest);
-    } catch (e) {
-      setErrors((x) => ({ ...x, [s.pane]: String(e) }));
-    } finally {
-      setWaking(null);
-    }
-  };
-  /** 퇴근 명부에서 빼기 (왼쪽 목록 퇴근한 줄의 … 메뉴 「에이전트 종료」): 다시 깨울 수 없게 될 뿐 대화 기록은 남는다 */
-  const endSleeper = async (s: Sleeper) => {
-    try {
-      await call("sleeper_end", { pane: s.pane, session: s.session });
-      say(`퇴근 명부에서 뺐어요 · ${s.title}`);
-      setErrors(({ [s.pane]: _, ...rest }) => rest);
-    } catch (e) {
-      setErrors((x) => ({ ...x, [s.pane]: String(e) }));
-    }
-  };
-
   /** 목록에서 에이전트(또는 팀원)를 눌렀다: 그 팀장의 탭을 오른쪽에 연다 */
   const select = async (id: string, pin: boolean) => {
     setSelected(id);
@@ -1025,7 +983,7 @@ export default function App() {
     try {
       await call("end_agent", { pane });
       // 끈 자리에 붙은 탭도 닫는다: 터미널 탭, 에이전트 탭 (끝난 에이전트의 셸을 터미널로도 열었으면 둘 다).
-      // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」. 퇴근은 깨우면 같은 자리로 이어지니 탭을 그대로 둔다
+      // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」
       removeTab(`term:${pane}`, false);
       removeTab(`agent:${pane}`, false);
       say(shell ? `터미널을 껐어요 · ${title}` : `종료했어요 · ${title}`);
@@ -1042,7 +1000,7 @@ export default function App() {
   };
 
   // ── 일 장부의 단추: 대화로 데려가기 ──
-  /** 막 띄우거나 깨운 에이전트가 목록에 뜨고 쉬게 될 때까지 (입력칸이 준비되기 전에 붙이면 글이 사라질 수 있다) */
+  /** 막 띄운 에이전트가 목록에 뜨고 쉬게 될 때까지 (입력칸이 준비되기 전에 붙이면 글이 사라질 수 있다) */
   const whenReady = async (id: string) => {
     for (let t = 0; t < 60; t++) {
       const a = agentsRef.current.find((x) => x.lead.id === id);
@@ -1050,7 +1008,7 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 300));
     }
   };
-  /** 그 대화를 연다: 떠 있으면 그 탭, 퇴근했으면 깨워서, 닫혔으면 같은 대화로 다시 띄워서. 연 에이전트 id */
+  /** 그 대화를 연다: 떠 있으면 그 탭, 닫혔으면 같은 대화로 다시 띄워서. 연 에이전트 id */
   const openTalk = async (talk: LedgerTalk, root: string): Promise<string | null> => {
     try {
       if (talk.agent) {
@@ -1058,14 +1016,8 @@ export default function App() {
         focusTerm();
         return talk.agent;
       }
-      say(talk.sleeper ? `깨우는 중 · ${talk.title || "대화"}` : `대화를 이어서 띄우는 중 · ${talk.title || "대화"}`);
-      let id: string;
-      if (talk.sleeper) {
-        await call("wake", { pane: talk.sleeper });
-        id = talk.sleeper;
-      } else {
-        id = await call<string>("ledger_resume", { cwd: talk.cwd || root, session: talk.id, args: launchArgs("claude") });
-      }
+      say(`대화를 이어서 띄우는 중 · ${talk.title || "대화"}`);
+      const id = await call<string>("ledger_resume", { cwd: talk.cwd || root, session: talk.id, args: launchArgs("claude") });
       await whenReady(id);
       openAgent(id, true);
       focusTerm();
@@ -1261,17 +1213,12 @@ export default function App() {
     agents: agents,
     selected: selected,
     onSelect: select,
-    onSleep: sleep,
     onEnd: end,
-    onWake: wake,
-    onEndSleeper: endSleeper,
     onOpenShell: (s) => {
       openShell(s.pane, s.cwd);
       focusTerm();
     },
-    leaving: leaving,
     ending: ending,
-    waking: waking,
     errors: errors,
     shellOn: activeTab?.kind === "term" ? activeTab.pane : null,
     projects: projects,
@@ -1281,7 +1228,6 @@ export default function App() {
       setAddFolder(folder);
       setAddMenu(same ? null : at);
     },
-    onSleepMenu: toggleSleepMenu,
   };
 
   return (
@@ -1452,8 +1398,6 @@ export default function App() {
               const t = tabs.find((x) => x.key === tabMenu.key);
               return t?.kind === "agent" ? agents.find((a) => a.lead.id === t.id) : undefined;
             })()}
-            leaving={leaving}
-            onSleep={sleep}
             onEnd={end}
           />
         )}
@@ -1602,24 +1546,14 @@ export default function App() {
           className={`sb-item${heavy ? " heavy" : ""}`}
           title={
             heavy
-              ? `깨어 있는 에이전트가 이 맥 메모리(${mb(office.ram_mb)})의 4분의 1을 넘게 써요. 쉬는 에이전트를 퇴근시키면 줄어요`
-              : "깨어 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)"
+              ? `떠 있는 에이전트가 이 맥 메모리(${mb(office.ram_mb)})의 4분의 1을 넘게 써요. 안 쓰는 에이전트를 종료하면 줄어요`
+              : "떠 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)"
           }
         >
           <Chip size={12} /> {mb(office.payroll_mb)}
         </span>
         {/* 저장공간은 설정 › 모양에서 켠 사람만 (끄면 묻지도 않는다) */}
         {settings.showDisk && <DiskItem />}
-        {(office.sleepers.length > 0 || agents.some((a) => a.lead.can_sleep && a.lead.status === "idle" && a.lead.pane)) && (
-          <button
-            type="button"
-            className="sb-item sleep-open"
-            title={office.sleepers.length ? `퇴근한 에이전트 ${office.sleepers.length}명 · 눌러서 깨우기 · 모두 퇴근` : "쉬는 에이전트 모두 퇴근"}
-            onClick={(e) => toggleSleepMenu(e.currentTarget.getBoundingClientRect())}
-          >
-            <Leave size={12} /> {office.sleepers.length || ""}
-          </button>
-        )}
         {project && (
           <button type="button" className="sb-item" onClick={toggleGit} title={`${base(project.root)} · 깃 그래프${hint("git")}`}>
             <Branch size={12} /> {project.branch}
@@ -1633,20 +1567,6 @@ export default function App() {
       <Tips />
       <Chatter agents={agents} activities={activities} on={settings.chatter} />
       {setup && <AgentSetup onDone={() => setSetup(false)} />}
-      {sleepMenu && (
-        <SleepMenu
-          office={office}
-          agents={agents}
-          at={sleepMenu}
-          leaving={leaving}
-          waking={waking}
-          errors={errors}
-          onSleep={sleep}
-          onWake={wake}
-          onClose={() => setSleepMenu(null)}
-        />
-      )}
-
       {adding && (
         <AddProjectDialog
           step={adding.step}
@@ -1803,10 +1723,8 @@ function TabMenu(props: {
   onReopen: () => void;
   onPin: (key: string) => void;
   onCopyPath: (tab: Extract<Tab, { kind: "file" }>) => void;
-  /** 에이전트 탭이면 그 에이전트 (퇴근 · 종료, 왼쪽 목록 줄의 … 메뉴와 같다) */
+  /** 에이전트 탭이면 그 에이전트 (종료, 왼쪽 목록 줄의 … 메뉴와 같다) */
   agent?: Agent;
-  leaving: string[];
-  onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;
 }) {
   const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs } = props;
@@ -1867,17 +1785,6 @@ function TabMenu(props: {
       {agent && pane && (
         <>
           <hr />
-          {agent.can_sleep && (
-            <button
-              type="button"
-              role="menuitem"
-              disabled={props.leaving.length > 0}
-              onClick={run(() => props.onSleep([pane]))}
-              title="Ctrl+C로 닫고, 퇴근 창에서 같은 대화로 다시 깨울 수 있어요"
-            >
-              <Leave size={14} /> 퇴근시키기
-            </button>
-          )}
           <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
             <Power size={14} /> 에이전트 종료
           </button>

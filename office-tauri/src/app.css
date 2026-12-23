@@ -55,8 +55,6 @@
   --danger: #c2413b;
   /* 카드 창(askCard.tsx)의 빨간 단추: 채운 바탕(흰 글자) · 옅은 바탕과 그 글자 */
   --danger-fill: #c2413b;
-  --danger-soft: #f3dcda;
-  --danger-ink: #a83530;
   --add: #17663a;
   --del: #a3262b;
   --tag: #8a6a00;
@@ -129,8 +127,6 @@
   --mcp: #f08ad0;
   --danger: #f08a84;
   --danger-fill: #c8453f;
-  --danger-soft: #56393c;
-  --danger-ink: #f6a09b;
   --add: #8fdcaa;
   --del: #f3a7a7;
   --tag: #f2d36b;
@@ -458,7 +454,6 @@ svg { flex: 0 0 auto; }
 .sd.idle { border: 1.6px solid var(--st-idle); }
 .sd.quiet { border: 1.6px dashed var(--st-work); }
 .sd.unknown { background: var(--st-unknown); transform: scale(0.6); }
-.sd.sleeping { border: 1.6px solid var(--line-2); }
 /* 맥박 (agents.tsx의 PulseRing): 개기일식처럼 점 · 링 둘레가 상태 색으로 빛나고, 그 빛이 붙은 채 커졌다 작아진다 (2026-12-17 「저런식으로 커지게
    말고 이어져서 커지게 … 아니면 개기일식처럼 주변이 빛나도록」: 그 전에는 고리 하나가 떨어져 나가며 퍼졌다).
    빛은 한 번 그린 그림(radial-gradient)이고 transform · opacity만 움직여서 Core Animation이 돌린다. 다른 앱을 쓰는 동안(away) · 움직임 끔(still)은 감춘다.
@@ -490,19 +485,14 @@ svg { flex: 0 0 auto; }
 /* 쉬는데 뒤에서 도는 일이 있다 (뒤로 돌린 명령 · Monitor · Codex background terminal, agents.tsx의 `inBackground`, 2026-12-17
    「background나 shell로 뒤에서 작업하고있으면 쉬고있는거랑은 구분지어줘」): 쉬는 중의 회색 링 대신 일하는 색 점선 링, 맥박은 없다 */
 .rm.idle.bg { box-shadow: none; border: 1.5px dashed var(--st-work); }
-.rm.sleeping { --ring: var(--line-2); box-shadow: none; border: 1.5px dashed var(--line-2); }
 .rm.idle svg, .rm.quiet svg, .rm.unknown svg { opacity: 0.55; }
-.rm.sleeping svg { opacity: 0.4; }
 .rm-bd { position: absolute; z-index: 1; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
 .rm-bd.done { background: var(--st-done); }
 /* 카드 창의 큰 표시 (askCard.tsx, 에이전트 종료): 같은 링을 두 배로, 맥박은 없다 */
 .rm.big { width: 44px; height: 44px; --rw: 2.25px; }
 .rm.big.working, .rm.big.blocked, .rm.big.done { --rw: 3px; }
-.rm.big.quiet, .rm.big.bg, .rm.big.sleeping { border-width: 2.25px; }
+.rm.big.quiet, .rm.big.bg { border-width: 2.25px; }
 .rm.big .rm-bd { right: 0; top: 0; width: 11px; height: 11px; }
-/* 퇴근한 에이전트 줄 (agents.tsx의 SleeperRow, P3): 그 프로젝트 안에 흐리게, 깨우기 · 종료는 줄 끝 … 메뉴 (에이전트 줄과 같다) */
-.row.sleeping { cursor: default; }
-.row.sleeping .row-title { color: var(--muted); }
 /* 링의 맥박 (일하는 중 · 안 읽음 · 허락 기다림): 가운데(아이콘)는 비우고 링 자리부터 바깥으로 링 색 빛이 번진다 = 개기일식의 코로나.
    34px 그림 하나가 0.9 ↔ 1.08배로 숨 쉬어서 빛 끝이 줄(34px) 안팎에 머문다. will-change는 멈춰 있을 때도 레이어를 쥐어서 쓰지 않는다 */
 .rm .sd-ring {
@@ -1464,7 +1454,7 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .ag-scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(20, 16, 12, 0.32); }
 :root[data-theme="dark"] .ag-scrim { background: rgba(0, 0, 0, 0.5); }
 /* 화면 가운데 카드로 묻는 창 (askCard.tsx, 2026-12-22 캔버스 「Skein 시안 모음」 › 모달의 A): 에이전트 종료 · 프로젝트 빼기 · 태그 만들기.
-   그림 · 이름 · 한 줄 · (칸) · 큰 단추. 단추는 나란히 같은 너비, 셋이면 위아래로(.stack) */
+   그림 · 이름 · 한 줄 · (칸) · 큰 단추. 단추는 나란히 같은 너비 */
 .ask-back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(20, 16, 12, 0.32); }
 :root[data-theme="dark"] .ask-back { background: rgba(0, 0, 0, 0.5); }
 .ask {
@@ -1493,15 +1483,11 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
   flex: 1 1 0; min-width: 0; height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2);
   color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
 }
-.ask-btns.stack { flex-direction: column; }
-.ask-btns.stack button { flex: 0 0 38px; }
 .ask-btns button:hover { background: var(--hover); }
 .ask-btns .primary { border-color: transparent; background: var(--text); color: var(--surface); }
 .ask-btns .danger { border-color: transparent; background: var(--danger-fill); color: #fff; }
-.ask-btns .danger.soft { background: var(--danger-soft); color: var(--danger-ink); }
 .ask-btns .primary:hover { background: var(--text); filter: brightness(0.93); }
 .ask-btns .danger:hover { background: var(--danger-fill); filter: brightness(1.08); }
-.ask-btns .danger.soft:hover { background: var(--danger-soft); }
 .ask-btns button:disabled { opacity: 0.4; cursor: default; filter: none; }
 .ag-dialog {
   display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); max-height: min(720px, calc(100vh - 48px)); padding: 22px 22px 18px;
@@ -1623,21 +1609,6 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .sr-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 2; font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
 .sr-text mark { border-radius: 3px; background: var(--st-work-soft); color: var(--st-work-ink); font-weight: 700; box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-work) 45%, transparent); }
 .sr-no { flex: 0 0 auto; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
-
-/* ── 퇴근 창 (agents.tsx의 SleepMenu, 2026-12-15 1안): 모두 퇴근 + 퇴근 명부. 패널 머리 퇴근 단추 · 상태 줄 「퇴근 N」 ── */
-.menu.sl-menu { width: 320px; max-width: calc(100vw - 16px); }
-.sl-menu > button .menu-off { white-space: nowrap; }
-.sl-menu p.menu-note { margin: 0; }
-.sl-list { max-height: min(360px, 55vh); overflow: auto; }
-.sl-empty { margin: 0; padding: 4px 10px 8px; color: var(--text-2); font-size: 12.5px; }
-.sl-row { display: flex; align-items: center; gap: 9px; padding: 6px 6px 6px 10px; border-radius: 8px; }
-.sl-row:hover { background: var(--hover); }
-.sl-row > svg { flex: 0 0 auto; opacity: 0.75; }
-.sl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.sl-title { overflow: hidden; color: var(--text); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.sl-sub { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.sl-main .err { color: var(--danger); font-size: 11px; white-space: normal; }
-.pill.sl-wake { flex: 0 0 auto; gap: 4px; height: 26px; padding: 0 9px; font-size: 11.5px; }
 
 /* 프로젝트 안의 터미널 줄: 에이전트 줄보다 낮고 흐리게, 프로젝트 폴더보다 안쪽이면 그 폴더를 덧붙인다 */
 .row.t-shell { min-height: 28px; gap: 9px; }

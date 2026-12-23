@@ -285,7 +285,7 @@ type Props = {
   dark: boolean;
   /** 주면 키퍼에 붙는 대신 Skein 안에서 이 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널, 빈 값이면 홈) */
   cwd?: string;
-  /** 에이전트가 목록에 있다. 닫혔던 키퍼 자리가 같은 번호로 다시 뜨면(깨우기·복구) 대화창을 다시 붙인다 */
+  /** 에이전트가 목록에 있다. 닫혔던 키퍼 자리가 같은 번호로 다시 뜨면(복구) 대화창을 다시 붙인다 */
   alive?: boolean;
   /** 키퍼의 셸 자리다 (끝나면 "셸이 끝났어요") */
   shell?: boolean;
@@ -580,7 +580,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
         <div className="agt-note">
           {cwd !== undefined || shell
             ? "셸이 끝났어요. 탭을 닫아도 돼요"
-            : "자리가 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"}
+            : "자리가 닫혔어요. 탭을 닫아도 돼요"}
         </div>
       )}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}

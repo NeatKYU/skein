@@ -27,7 +27,6 @@ mod payroll;
 mod models;
 mod pick;
 mod search;
-mod sleep;
 mod term;
 mod usage;
 
@@ -38,15 +37,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
-use serde::Serialize;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Theme, WindowEvent};
 
 struct Current(Mutex<office::Office>);
 /// 사무실을 다시 만들라고 깨우는 신호
 struct Kick(Mutex<Sender<()>>);
-/// 퇴근 명부 파일
-struct SleepersFile(PathBuf);
 /// 편집기에 열린 파일을 지켜보는 감시자. 에이전트가 고치면 편집기에 알린다.
 struct OpenFiles(Mutex<Option<notify::RecommendedWatcher>>);
 
@@ -63,15 +59,6 @@ impl Kick {
     fn send(&self) {
         let _ = self.0.lock().unwrap().send(());
     }
-}
-
-#[derive(Serialize)]
-struct Outcome {
-    pane: String,
-    title: String,
-    ok: bool,
-    message: String,
-    saved_mb: u32,
 }
 
 #[tauri::command]
@@ -569,16 +556,13 @@ async fn agent_answer(pane: String, n: Option<usize>, text: Option<String>) -> R
     .await
 }
 
-/// 일 장부: 지금 떠 있는 에이전트와 퇴근한 에이전트의 대화 번호 (장부의 「그 대화 이어서」)
+/// 일 장부: 지금 떠 있는 에이전트의 대화 번호 (장부의 「그 대화 이어서」)
 fn alive(o: &office::Office) -> ledger::Alive {
     let mut a = ledger::Alive::default();
     for d in o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)) {
         if let Some(s) = &d.session {
             a.agents.insert(s.clone(), d.id.clone());
         }
-    }
-    for s in &o.sleepers {
-        a.sleepers.entry(s.session.clone()).or_insert_with(|| s.pane.clone());
     }
     a
 }
@@ -610,7 +594,7 @@ async fn ledger_save(app: AppHandle, repos: Vec<ledger::RepoConfig>) -> Result<(
 /// (`new_tab`은 `--resume`을 떼고 새 대화 번호를 붙여서 따로 둔다)
 #[tauri::command]
 async fn ledger_resume(kick: tauri::State<'_, Kick>, cwd: String, session: String, args: Vec<String>) -> Result<String, String> {
-    let id = blocking(move || keep::spawn_with("claude", &cwd, &args, Some(&session), None)).await?;
+    let id = blocking(move || keep::spawn_with("claude", &cwd, &args, Some(&session))).await?;
     kick.send();
     Ok(id)
 }
@@ -811,42 +795,7 @@ fn lsp_status(lsp: tauri::State<Arc<lsp::Lsp>>) -> Vec<lsp::Status> {
     lsp.status()
 }
 
-/// 고른 에이전트들을 차례로 퇴근시킨다. 하나가 실패해도 나머지는 계속한다.
-#[tauri::command]
-async fn sleep_agents(app: AppHandle, panes: Vec<String>) -> Vec<Outcome> {
-    let job = tauri::async_runtime::spawn_blocking(move || {
-        let file = app.state::<SleepersFile>().0.clone();
-        let desks: Vec<office::Desk> = {
-            let current = app.state::<Current>();
-            let o = current.0.lock().unwrap();
-            o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)).cloned().collect()
-        };
-        let mut out = Vec::new();
-        for pane in panes {
-            let desk = desks.iter().find(|d| d.pane.as_deref() == Some(pane.as_str()));
-            let (title, project) = desk.map(|d| (d.title.clone(), d.project.clone())).unwrap_or_default();
-            match sleep::sleep_one(&pane, &title, &project) {
-                Ok(s) => {
-                    let saved_mb = s.saved_mb;
-                    let mut list = sleep::load(&file);
-                    list.retain(|x| x.session != s.session);
-                    list.push(s);
-                    let message = match sleep::save(&file, &list) {
-                        Ok(()) => "퇴근했어요".into(),
-                        Err(e) => format!("퇴근했지만 명부에 적지 못했어요: {e}"),
-                    };
-                    out.push(Outcome { pane, title, ok: true, message, saved_mb });
-                }
-                Err(message) => out.push(Outcome { pane, title, ok: false, message, saved_mb: 0 }),
-            }
-            app.state::<Kick>().send();
-        }
-        out
-    });
-    job.await.unwrap_or_default()
-}
-
-/// 에이전트를 끝낸다 (일하는 중이어도). 퇴근과 달리 명부에 적지 않는다.
+/// 에이전트를 끝낸다 (일하는 중이어도)
 #[tauri::command]
 async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
@@ -874,42 +823,6 @@ async fn account_usage() -> Result<Vec<account::Account>, String> {
 #[tauri::command]
 async fn account_use(n: usize) -> Result<String, String> {
     blocking(move || account::switch(n)).await
-}
-
-/// 퇴근 명부에서 깨운다.
-#[tauri::command]
-async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
-    let job = tauri::async_runtime::spawn_blocking(move || {
-        let file = app.state::<SleepersFile>().0.clone();
-        let mut list = sleep::load(&file);
-        let s = list.iter().find(|s| s.pane == pane).cloned().ok_or("퇴근 명부에 없어요")?;
-        let result = sleep::wake(&s);
-        if result.is_ok() || result.as_ref().is_err_and(|e| e.contains("이미 다른 자리") || e.contains("이미 다른 창")) {
-            list.retain(|x| x.session != s.session);
-            sleep::save(&file, &list)?;
-        }
-        app.state::<Kick>().send();
-        result
-    });
-    job.await.map_err(|e| e.to_string())?
-}
-
-/// 퇴근 명부에서 뺀다 (왼쪽 목록 퇴근한 줄의 … 메뉴 「에이전트 종료」, 2026-12-17): 다시 깨울 수 없게 될 뿐 대화 기록은 남는다
-#[tauri::command]
-async fn sleeper_end(app: AppHandle, pane: String, session: String) -> Result<(), String> {
-    let job = tauri::async_runtime::spawn_blocking(move || {
-        let file = app.state::<SleepersFile>().0.clone();
-        let mut list = sleep::load(&file);
-        let before = list.len();
-        list.retain(|s| !(s.pane == pane && s.session == session));
-        if list.len() == before {
-            return Err("퇴근 명부에 없어요".to_string());
-        }
-        sleep::save(&file, &list)?;
-        app.state::<Kick>().send();
-        Ok(())
-    });
-    job.await.map_err(|e| e.to_string())?
 }
 
 /// 일 장부를 켰는지 (설정 › 실험실 › 일 장부, 2026-12-16). 화면이 켤 때와 설정을 바꿀 때 `ledger_on`으로 알린다.
@@ -985,13 +898,12 @@ fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
         let _ = w.watch(&projects, RecursiveMode::Recursive);
     }
 
-    let file = app.state::<SleepersFile>().0.clone();
     loop {
         let _ = rx.recv_timeout(Duration::from_secs(60));
         // 한꺼번에 몰려오는 신호는 한 번으로 친다
         std::thread::sleep(Duration::from_millis(300));
         while rx.try_recv().is_ok() {}
-        let next = office::build(&file);
+        let next = office::build();
         let state = app.state::<Current>();
         let mut current = state.0.lock().unwrap();
         if *current != next {
@@ -1079,10 +991,8 @@ fn main() {
         .setup(|app| {
             app.set_menu(menu(app.handle())?)?;
             let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("skein"));
-            let file = dir.join("sleepers.json");
             let (tx, rx) = mpsc::channel::<()>();
-            app.manage(Current(Mutex::new(office::build(&file))));
-            app.manage(SleepersFile(file));
+            app.manage(Current(Mutex::new(office::build())));
             app.manage(Kick(Mutex::new(tx.clone())));
             app.manage(OpenFiles(Mutex::new(None)));
             app.manage(term::Terms::default());
@@ -1129,13 +1039,10 @@ fn main() {
             github_git,
             clone_parent,
             agent_models,
-            sleep_agents,
             end_agent,
             accounts,
             account_usage,
             account_use,
-            wake,
-            sleeper_end,
             project,
             git_graph,
             git_discard,
@@ -1234,8 +1141,7 @@ mod costs {
     #[test]
     #[ignore]
     fn measures_background_costs() {
-        let tmp = std::env::temp_dir().join("ggl-cost-sleepers.json");
-        let office = time("에이전트 목록 만들기 (office::build)", 5, || crate::office::build(&tmp));
+        let office = time("에이전트 목록 만들기 (office::build)", 5, crate::office::build);
         let agents = office.shared.len() + office.rooms.len();
         println!("  에이전트 {agents}명");
         let projects = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".claude/projects");

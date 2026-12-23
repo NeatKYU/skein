@@ -196,7 +196,7 @@ pub struct Info {
     pub session: Option<String>,
     /// working | blocked | done | idle | unknown (`detect.rs`)
     pub status: String,
-    /// 사람이 준 실행 옵션 (대화 번호·키퍼 설정은 뺀 것). 퇴근·복구 때 그대로 붙인다.
+    /// 사람이 준 실행 옵션 (대화 번호·키퍼 설정은 뺀 것). 복구 때 그대로 붙인다.
     #[serde(default)]
     pub args: Vec<String>,
     /// 셸 앞에서 돌고 있는 프로그램 이름 (claude, npm, cargo …). 셸만 있으면 없음.
@@ -817,9 +817,30 @@ fn front_claude(front: i32) -> Option<String> {
     std::iter::once(front).chain(rest).find_map(|pid| claude_session(&dir, pid, born(pid)?))
 }
 
+/// 프로세스의 실행 인자 (macOS `KERN_PROCARGS2`).
+fn argv(pid: i32) -> Vec<String> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    let null = std::ptr::null_mut();
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, null, &mut size, null, 0) } != 0 {
+        return Vec::new();
+    }
+    let mut buf = vec![0u8; size];
+    let ptr = buf.as_mut_ptr() as *mut libc::c_void;
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, ptr, &mut size, null, 0) } != 0 || size < 4 {
+        return Vec::new();
+    }
+    buf.truncate(size);
+    let argc = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    // 실행 파일 경로, 빈 바이트 몇 개, 그다음 argv
+    let mut parts = buf[4..].split(|b| *b == 0).filter(|s| !s.is_empty());
+    parts.next();
+    parts.take(argc).map(|s| String::from_utf8_lossy(s).into_owned()).collect()
+}
+
 /// 앞에서 도는 프로그램 이름: 프로세스 그룹 우두머리의 실행 인자 첫 낱말 (`node …/codex`면 codex, 로그인 셸의 `-`는 뗀다)
 fn program(pgid: i32) -> Option<String> {
-    let argv = crate::sleep::argv(pgid);
+    let argv = argv(pgid);
     let base = |a: &String| a.rsplit('/').next().unwrap_or(a).trim_start_matches('-').to_string();
     let first = base(argv.first()?);
     match (first.as_str(), argv.get(1)) {
@@ -1300,7 +1321,7 @@ struct SpawnReq {
     /// 이 대화를 이어서 연다 (Claude `--resume`, Codex `resume`)
     #[serde(default)]
     session: Option<String>,
-    /// 이 자리 번호로 (깨우기·복구: 열려 있던 탭이 그대로 이어지게). 비어 있어야 한다.
+    /// 이 자리 번호로 (복구: 열려 있던 탭이 그대로 이어지게). 비어 있어야 한다.
     #[serde(default)]
     id: Option<String>,
     #[serde(default = "default_rows")]
@@ -2376,7 +2397,7 @@ pub fn list() -> Result<Vec<Info>, String> {
 
 /// 새 자리에서 에이전트(claude, codex)나 셸(shell)을 띄우고 자리 id를 돌려준다
 pub fn spawn(kind: &str, cwd: &str, args: &[String]) -> Result<String, String> {
-    spawn_with(kind, cwd, args, None, None)
+    spawn_with(kind, cwd, args, None)
 }
 
 /// 목록의 다른 에이전트(Copilot, Gemini …)나 직접 추가한 에이전트를 띄운다. `command`·`name`·`rules`는 직접 추가한 것만 쓴다.
@@ -2391,7 +2412,7 @@ pub fn spawn_agent(kind: &str, cwd: &str, args: &[String], command: Option<&str>
     v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 자리 id를 주지 않았어요".into())
 }
 
-/// 같은 대화·같은 자리 번호로 띄울 수 있는 키퍼(판 2부터)가 떠 있게 한다. 예전 판에 에이전트가 돌고 있으면 에러:
+/// 같은 대화로 띄울 수 있는 키퍼(판 2부터)가 떠 있게 한다. 예전 판에 에이전트가 돌고 있으면 에러:
 /// 예전 판은 대화 번호를 몰라서 새 대화로 열어 버린다.
 pub fn ensure_resumable() -> Result<(), String> {
     ensure()?;
@@ -2401,25 +2422,25 @@ pub fn ensure_resumable() -> Result<(), String> {
     }
 }
 
-/// `session`이면 그 대화를 이어서, `id`면 그 자리 번호로 (깨우기)
-pub fn spawn_with(kind: &str, cwd: &str, args: &[String], session: Option<&str>, id: Option<&str>) -> Result<String, String> {
-    if session.is_some() || id.is_some() {
+/// `session`이면 그 대화를 이어서
+pub fn spawn_with(kind: &str, cwd: &str, args: &[String], session: Option<&str>) -> Result<String, String> {
+    if session.is_some() {
         ensure_resumable()?;
     } else {
         ensure()?;
     }
-    let req = json!({ "op": "spawn", "kind": kind, "cwd": cwd, "args": args, "session": session, "id": id });
+    let req = json!({ "op": "spawn", "kind": kind, "cwd": cwd, "args": args, "session": session });
     let v = request(req, Duration::from_secs(10))?;
     v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 자리 id를 주지 않았어요".into())
 }
 
-/// 자리에 글자나 키를 넣는다 (Ctrl+C = "\u{3}"). 퇴근·깨우기를 키퍼 자리로 옮길 때 쓴다.
+/// 자리에 글자나 키를 넣는다 (Ctrl+C = "\u{3}")
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn write(id: &str, data: &str) -> Result<(), String> {
     request(json!({ "op": "write", "id": id, "data": data }), Duration::from_secs(3)).map(|_| ())
 }
 
-/// 지금 보이는 화면. `ansi`면 색과 굵기 같은 글자 모양 코드도 남긴다. 퇴근(입력칸에 쓰던 글 보기)을 옮길 때 쓴다.
+/// 지금 보이는 화면. `ansi`면 색과 굵기 같은 글자 모양 코드도 남긴다
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn screen(id: &str, ansi: bool) -> Result<String, String> {
     let v = request(json!({ "op": "screen", "id": id, "ansi": ansi }), Duration::from_secs(3))?;
@@ -2552,6 +2573,13 @@ pub fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_this_process_arguments() {
+        let args = argv(std::process::id() as i32);
+        assert_eq!(args.len(), std::env::args().count());
+        assert!(args[0].ends_with(&std::env::args().next().unwrap().rsplit('/').next().unwrap().to_string()));
+    }
 
     #[test]
     fn tells_keep_ids_from_herdr_panes() {
@@ -2963,7 +2991,7 @@ mod tests {
         }
     }
 
-    /// 키퍼에 Claude를 띄우고 짧은 일을 시켜 대화 기록을 만든다 (퇴근·깨우기·복구 시험의 준비)
+    /// 키퍼에 Claude를 띄우고 짧은 일을 시켜 대화 기록을 만든다
     fn claude_with_a_transcript(cwd: &str, log: &mut Vec<String>, started: Instant) -> (String, String) {
         agent_with_a_transcript("claude", &["--model", "haiku"], cwd, log, started)
     }
@@ -2994,37 +3022,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
         }
         (id, session.expect("대화 번호"))
-    }
-
-    /// 키퍼 자리의 Claude를 퇴근시키면 자리가 닫히고, 깨우면 같은 자리 번호·같은 대화로 다시 뜬다:
-    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test sleeps_and_wakes_a_kept_claude -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn sleeps_and_wakes_a_kept_claude() {
-        let cwd = std::env::var("GGL_KEEP_CWD").expect("GGL_KEEP_CWD");
-        test_keep("sleep");
-        let started = Instant::now();
-        let mut log = Vec::new();
-        let (id, session) = claude_with_a_transcript(&cwd, &mut log, started);
-        let slept = crate::sleep::sleep_one(&id, "1+1", "sleep-test");
-        println!("{}", log.join("\n"));
-        let s = slept.expect("퇴근");
-        println!("퇴근: {s:?}");
-        assert_eq!((s.session.as_str(), s.cwd.as_str()), (session.as_str(), cwd.as_str()));
-        assert!(s.options.contains(&"--model".to_string()), "실행 옵션을 기억해야 해요: {:?}", s.options);
-        std::thread::sleep(Duration::from_millis(800));
-        assert!(!list().unwrap().iter().any(|p| p.id == id), "퇴근하면 자리도 닫혀야 해요");
-        crate::sleep::wake(&s).expect("깨우기");
-        let back = list().unwrap().into_iter().find(|p| p.id == id).expect("같은 자리 번호로 다시 떠야 해요");
-        println!("깨운 뒤: busy={} session={:?} args={:?}", back.busy, back.session, back.args);
-        assert!(back.busy);
-        std::thread::sleep(Duration::from_secs(3));
-        let shown = screen(&id, false).unwrap_or_default();
-        println!("깨운 화면:\n{shown}");
-        kill(&id).unwrap();
-        std::thread::sleep(Duration::from_millis(800));
-        stop();
-        assert!(shown.contains("1+1"), "같은 대화가 이어져야 해요");
     }
 
     /// 판 4: 키퍼가 죽어도 에이전트는 홀더 안에서 살고, 다시 뜬 키퍼가 같은 자리 번호·같은 대화로 이어 받는다 (`GGL_KEEP_AGENT=codex`면 Codex):

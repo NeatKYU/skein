@@ -29,7 +29,6 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
     pane: id,
     cwd: `${HOME}/dev/${project}`,
     mem_mb: mem,
-    can_sleep: status === "idle" || status === "done",
     session: `s-${id}`,
     ...extra,
   };
@@ -37,7 +36,6 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
 
 const lead = desk("w1:p1", "Rust 기반 ggl IDE", "skein", "working", 540, {
   cwd: `${HOME}/skein`,
-  can_sleep: false,
 });
 
 const OFFICE: Office = {
@@ -57,28 +55,14 @@ const OFFICE: Office = {
     desk("w2:p1", "worker01 디바이스팜 빌드", "Sun-Onboarding", "working", 360),
     desk("w3:pP", "BFF 서버 동기화", "freezz-web-server", "blocked", 470),
     desk("w4:p1", "토스 디바이스 연동", "Sun-Onboarding", "done", 730),
-    desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", can_sleep: false, session: null }),
+    desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", session: null }),
     desk("w2:p6", "안드로이드 예약 화면", "Sun-Onboarding", "idle", 750),
     desk("w3:p0", "예약후 이용 안내 문구", "freezz-web-client", "idle", 820),
     // 쉬는데 뒤에서 명령 하나 · Monitor 하나가 돈다 (뒤로 돌린 일)
-    desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520, { bg: 2, can_sleep: false }),
+    desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520, { bg: 2 }),
     desk("w4:pS", "혜택, 월별출석 이벤트", "freezz-web-client", "idle", 480),
     // 홈 폴더 = 사무실의 비서실
     desk("w6:p1", "메모 정리", "홈 (~)", "idle", 300, { cwd: HOME }),
-  ],
-  sleepers: [
-    {
-      pane: "w1:pB",
-      session: "189e297c",
-      title: "1+1 계산",
-      project: "sleep-test",
-      kind: "claude",
-      slept_at: now - 3600,
-      saved_mb: 230,
-      cwd: `${HOME}/sleep-test`,
-    },
-    // 떠 있는 에이전트가 있는 프로젝트 안에도 (2026-12-17 화면 점검 P3)
-    { pane: "k31", session: "5c0ffee1", title: "결제 화면 손보기", project: "Sun-Onboarding", kind: "claude", slept_at: now - 86400 * 2, saved_mb: 310, cwd: `${HOME}/dev/client/Sun-Onboarding` },
   ],
   shells: [
     { pane: "k20", cwd: `${HOME}/skein/office-tauri`, program: "npm", left_by: null, mem_mb: 180 },
@@ -865,9 +849,6 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     agent_draft: { text: mockTerm.get(String(args?.pane ?? "")) ?? "", rows: 1, pasted: false },
     agent_type: cmd === "agent_type" && mockTerm.set(String(args?.pane ?? ""), String(args?.text ?? "")) ? null : null,
     focus: null,
-    wake: null,
-    sleeper_end: null,
-    sleep_agents: [],
     accounts: ACCOUNTS,
     cursor_scale: 2.56, // 커서를 키운 맥
     disk_free: { free: 56_180_933_824, total: 494_384_795_648 },

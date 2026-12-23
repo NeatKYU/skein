@@ -1090,8 +1090,6 @@ pub struct Talk {
     pub files: u32,
     /// 지금 떠 있는 에이전트 (`agent` = 목록의 id)
     pub agent: Option<String>,
-    /// 퇴근한 에이전트 (깨우기)
-    pub sleeper: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1166,11 +1164,10 @@ fn last() -> &'static Mutex<Option<(Instant, Ledger)>> {
     L.get_or_init(Default::default)
 }
 
-/// 살아 있는 에이전트 · 퇴근한 에이전트의 대화 (세션 → 목록 id · 퇴근 자리)
+/// 살아 있는 에이전트의 대화 (세션 → 목록 id)
 #[derive(Default, Clone)]
 pub struct Alive {
     pub agents: HashMap<String, String>,
-    pub sleepers: HashMap<String, String>,
 }
 
 /// 마지막 장부. `max_age`보다 오래됐으면 다시 만든다 (리모트 새로고침은 10분마다)
@@ -1193,12 +1190,11 @@ pub fn get(alive: &Alive, max_age: Duration) -> Ledger {
     l
 }
 
-/// 장부를 만든 뒤 에이전트가 뜨거나 퇴근했을 수 있다: 대화마다 지금 상태를 다시 붙인다
+/// 장부를 만든 뒤 에이전트가 뜨거나 끝났을 수 있다: 대화마다 지금 상태를 다시 붙인다
 fn with_alive(mut l: Ledger, alive: &Alive) -> Ledger {
     for i in &mut l.items {
         for t in &mut i.talks {
             t.agent = alive.agents.get(&t.id).cloned();
-            t.sleeper = if t.agent.is_some() { None } else { alive.sleepers.get(&t.id).cloned() };
         }
     }
     l
@@ -1704,7 +1700,6 @@ fn under(path: &str, dir: &str) -> bool {
 }
 
 fn talk(s: &Sess, alive: &Alive) -> Talk {
-    let agent = alive.agents.get(&s.id).cloned();
     Talk {
         id: s.id.clone(),
         title: s.title.clone(),
@@ -1713,8 +1708,7 @@ fn talk(s: &Sess, alive: &Alive) -> Talk {
         prompt: s.prompt.clone(),
         reply: s.reply.clone(),
         files: s.files.len() as u32,
-        sleeper: if agent.is_some() { None } else { alive.sleepers.get(&s.id).cloned() },
-        agent,
+        agent: alive.agents.get(&s.id).cloned(),
     }
 }
 

@@ -2,7 +2,7 @@
 // 줄이나 폴더를 끌어서 순서를 바꿀 수 있고, 바꾼 순서는 이 컴퓨터에 남는다 (새 에이전트는 그 묶음 맨 아래에 붙는다).
 // 상태 점의 색은 herdr와 같다 (일함 노랑, 허락 빨강, 안 읽음 청록). 쉼만 회색 빈 동그라미 (herdr는 초록).
 // 일하는 점과 끝난(보고를 아직 안 본) 점은 맥박이 뛴다.
-// 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (퇴근, 종료).
+// 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
@@ -11,7 +11,6 @@ import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
 import { useSpeech } from "./chatter";
 import {
-  Alarm,
   Bell,
   BellOff,
   ChevronDown,
@@ -26,11 +25,10 @@ import {
   Power,
   Sparkles,
   Terminal,
-  Leave,
   Spinner,
   Trash,
 } from "./icons";
-import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
+import type { Activity, Agent, Desk, Kind, Office, Shell, Status, ToolGroup, ToolUse } from "./types";
 
 /** Skein의 키퍼(keep.rs)가 띄운 자리 (`k3`). 키퍼를 못 쓸 때 Skein 안에서 연 셸 탭(`term:…`)은 아니다. */
 export const isKeep = (pane: string | null | undefined) => !!pane && /^k\d+$/.test(pane);
@@ -114,7 +112,7 @@ export function resetAgentOrder() {
   orderSubs.forEach((f) => f());
 }
 
-/** 순서를 기억하는 이름: 대화(세션)가 있으면 세션, 없으면 자리. 퇴근했다 깨워도 같은 세션이라 순서가 그대로다. */
+/** 순서를 기억하는 이름: 대화(세션)가 있으면 세션, 없으면 자리. 복구해도 같은 세션이라 순서가 그대로다. */
 const orderKey = (d: Desk) => d.session ?? d.pane ?? d.id;
 
 /** 저장된 순서대로. 저장에 없는 것은 원래 순서를 지키며 맨 뒤로 (상태가 바뀌거나 새로 생겨도 위로 올라오지 않는다). */
@@ -244,10 +242,10 @@ export function StatusIcon({ status, small }: { status: Status; small?: boolean 
 
 /**
  * 목록 줄의 에이전트 표시 (2026-12-17 화면 점검 D1): 회사 아이콘 둘레에 상태 링. 접은 도크의 동그라미(`Dot`)와 같은 말이다.
- * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄 · 퇴근한 줄은 아이콘을 옅게.
+ * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄은 아이콘을 옅게.
  * 전에는 상태 점과 회사 아이콘이 따로 서서 한 줄에 표시가 둘이었다. 맥박은 링이 링 색으로 퍼진다 (일하는 중 · 안 읽음 · 허락 기다림).
  */
-function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status | "sleeping"; bg?: boolean; big?: boolean }) {
+function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status; bg?: boolean; big?: boolean }) {
   return (
     <span className={`rm ${status}${bg ? " bg" : ""}${big ? " big" : ""}`}>
       <KindMark kind={kind} size={big ? 26 : 13} />
@@ -314,16 +312,10 @@ type PanelProps = {
   selected: string | null;
   /** 에이전트(또는 팀원)를 눌렀다. 오른쪽에 그 에이전트 탭을 연다. `pin`이면 미리보기 탭이 아닌 고정 탭으로. */
   onSelect: (id: string, pin: boolean) => void;
-  onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;
-  onWake: (s: Sleeper) => void;
-  /** 퇴근 명부에서 빼기 (퇴근한 줄의 … 메뉴 「에이전트 종료」) */
-  onEndSleeper: (s: Sleeper) => void;
   /** 키퍼의 셸 자리를 탭으로 연다 */
   onOpenShell: (s: Shell) => void;
-  leaving: string[];
   ending: string[];
-  waking: string | null;
   errors: Record<string, string>;
   /** 지금 탭이 이 터미널 자리다 (그 줄을 칠한다) */
   shellOn: string | null;
@@ -333,9 +325,7 @@ type PanelProps = {
   onRemoveProject: (root: string) => void;
   /** 그 프로젝트 폴더에서 새 에이전트·터미널 (탭 줄 + 메뉴를 그 자리에 연다) */
   onNewIn: (folder: string, at: DOMRect) => void;
-  /** 퇴근 창 (모두 퇴근 · 퇴근 명부에서 깨우기)을 그 단추 자리에 열거나 닫는다. 상태 줄의 「퇴근 N」과 같은 창 */
-  onSleepMenu: (at: DOMRect) => void;
-  /** 머리(에이전트 N · 퇴근) 없이: 도크 머리(로고 · 에이전트 | 파일 | 찾기 탭 · 접기)는 App이 그린다 (2026-12-16) */
+  /** 머리(에이전트 N) 없이: 도크 머리(로고 · 에이전트 | 파일 | 찾기 탭 · 접기)는 App이 그린다 (2026-12-16) */
   bare?: boolean;
 };
 
@@ -391,16 +381,9 @@ export function groupAgents(office: Office, agents: Agent[], projects: string[],
     shellsOf.set(name, [...(shellsOf.get(name) ?? []), sh]);
     shellGroup.set(sh.pane, name);
   }
-  // 퇴근한 에이전트는 그 프로젝트 안에 (2026-12-17 화면 점검 P3, 퇴근 창은 그대로). 퇴근한 에이전트만 남은 프로젝트도 묶음으로 남는다
-  const sleepersOf = new Map<string, Sleeper[]>();
-  for (const s of office.sleepers) {
-    if (!groups.has(s.project)) groups.set(s.project, []);
-    if (!folderOf.has(s.project) && s.cwd) folderOf.set(s.project, projectRoot(s.cwd));
-    sleepersOf.set(s.project, [...(sleepersOf.get(s.project) ?? []), s]);
-  }
   const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
   for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
-  return { groups, folderOf, added, shellsOf, shellGroup, sleepersOf, groupNames };
+  return { groups, folderOf, added, shellsOf, shellGroup, groupNames };
 }
 
 /** 끌어서 정한 순서 (설정의 「처음 순서로」를 누르면 다시 읽는다) */
@@ -422,7 +405,7 @@ const RANK: Record<string, number> = { blocked: 0, done: 1, working: 2, bg: 3, q
 const sumLook = (d: Desk) => (inBackground(d) ? "bg" : d.status);
 
 export function AgentsPanel(props: PanelProps) {
-  const { office, agents, leaving } = props;
+  const { office, agents } = props;
   const { notify } = useSettings();
   const [closed, setClosed] = useState<Set<string>>(() => folded.closed);
   useEffect(() => void (folded.closed = closed), [closed]);
@@ -453,7 +436,7 @@ export function AgentsPanel(props: PanelProps) {
     reveal.current = false;
   });
 
-  const { groups, folderOf, added, shellsOf, shellGroup, sleepersOf, groupNames } = groupAgents(office, agents, props.projects, order);
+  const { groups, folderOf, added, shellsOf, shellGroup, groupNames } = groupAgents(office, agents, props.projects, order);
   // 터미널 탭을 고르면 그 터미널이 든 묶음을 펼친다
   useEffect(() => {
     const name = props.shellOn && shellGroup.get(props.shellOn);
@@ -530,9 +513,6 @@ export function AgentsPanel(props: PanelProps) {
     window.addEventListener("mouseup", up, true);
   };
   const dropClass = (key: string) => (drop?.key === key ? (drop.after ? " drop-after" : " drop-before") : "");
-  // 모두 퇴근은 쉬는 에이전트만. 보고를 아직 안 본(안 읽음) 에이전트는 하나씩 보낸다.
-  const sleepable = agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && d.pane);
-  const sleepableMb = sleepable.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
   const toggle = (name: string) =>
     setClosed((c) => {
       const next = new Set(c);
@@ -547,22 +527,6 @@ export function AgentsPanel(props: PanelProps) {
       <header className="pane-head">
         <span className="pane-title">에이전트</span>
         <span className="count">{agents.length}</span>
-        <span className="grow" />
-        {/* 퇴근 창 (2026-12-15 1안): 모두 퇴근과 퇴근 명부(깨우기)를 한 창에. 퇴근 명부는 목록 아래에 늘 펼쳐 두던 것을 뺐다 */}
-        <IconButton
-          label={
-            leaving.length
-              ? `퇴근시키는 중… ${leaving.length}명`
-              : `퇴근${sleepable.length ? ` · 쉬는 에이전트 ${sleepable.length}명 (${mb(sleepableMb)})` : ""}${
-                  office.sleepers.length ? ` · 퇴근한 에이전트 ${office.sleepers.length}명` : ""
-                }`
-          }
-          className="sleep-open"
-          onClick={(e) => props.onSleepMenu(e.currentTarget.getBoundingClientRect())}
-          disabled={leaving.length > 0 || (sleepable.length === 0 && office.sleepers.length === 0)}
-        >
-          <Leave size={15} />
-        </IconButton>
       </header>
       )}
       {/* 찾기 칸 · 「전체 · 나 필요 · 일하는 중」 거르기는 2026-12-16에 넣었다가 뺐다 (「필요없을 듯, 더 많이 쓰게 되면 고려」 · 「에이전트 찾기도 없애줘」) */}
@@ -580,7 +544,6 @@ export function AgentsPanel(props: PanelProps) {
         {groupNames.map((name) => {
           const list = groups.get(name)!;
           const shells = shellsOf.get(name) ?? [];
-          const sleepers = sleepersOf.get(name) ?? [];
           const open = !closed.has(name);
           const lifted = dragging?.what === "group" && dragging.key === name;
           // … 메뉴 = 알림 끄기 · 프로젝트 빼기. 터미널만 있는 묶음은 둘 다 없다
@@ -617,7 +580,7 @@ export function AgentsPanel(props: PanelProps) {
                   {!open && list.some((a) => a.lead.status === "blocked") && (
                     <i className="group-ask">{list.filter((a) => a.lead.status === "blocked").length}</i>
                   )}
-                  {(list.length > 0 || (shells.length === 0 && sleepers.length === 0)) && <span className="count">{list.length}</span>}
+                  {(list.length > 0 || shells.length === 0) && <span className="count">{list.length}</span>}
                 </button>
                 <span className="group-acts">
                   {folderOf.has(name) && (
@@ -650,7 +613,7 @@ export function AgentsPanel(props: PanelProps) {
                   )}
                 </span>
               </div>
-              {open && list.length === 0 && shells.length === 0 && sleepers.length === 0 && added.has(name) && (
+              {open && list.length === 0 && shells.length === 0 && added.has(name) && (
                 <div className="group-body">
                   <p className="group-empty">
                     에이전트가 없어요 ·{" "}
@@ -668,7 +631,7 @@ export function AgentsPanel(props: PanelProps) {
                   </p>
                 </div>
               )}
-              {open && (list.length > 0 || shells.length > 0 || sleepers.length > 0) && (
+              {open && (list.length > 0 || shells.length > 0) && (
                 <div className="group-body">
                   {list.map((a) => {
                     const key = orderKey(a.lead);
@@ -690,16 +653,6 @@ export function AgentsPanel(props: PanelProps) {
                       </div>
                     );
                   })}
-                  {sleepers.map((s) => (
-                    <SleeperRow
-                      key={s.session}
-                      s={s}
-                      waking={props.waking}
-                      error={props.errors[s.pane]}
-                      onWake={props.onWake}
-                      onEnd={props.onEndSleeper}
-                    />
-                  ))}
                   {shells.map((sh) => (
                     <ShellRow
                       key={sh.pane}
@@ -912,61 +865,6 @@ function ShellRow(props: {
   );
 }
 
-/**
- * 퇴근한 에이전트 한 줄 (2026-12-17 화면 점검 P3 「퇴근한 에이전트를 목록 안에」): 그 프로젝트 묶음의 에이전트 아래에 흐리게.
- * 마우스를 올리면 줄 끝에 깨우기 (같은 대화로 같은 자리에 다시). 줄 자체는 누를 것이 없다 (열 화면이 없다).
- * 상태 줄의 퇴근 창(모두 퇴근 · 명부)은 그대로 둔다
- */
-function SleeperRow(props: {
-  s: Sleeper;
-  waking: string | null;
-  error?: string;
-  onWake: (s: Sleeper) => void;
-  onEnd: (s: Sleeper) => void;
-}) {
-  const { s } = props;
-  const busy = props.waking === s.pane;
-  // … 메뉴 (2026-12-17 「퇴근한거는 깨우기밖에 없는데 종료도 … 다른 것처럼 … 메뉴로」): 에이전트 줄처럼 … 단추 · 오른쪽 클릭
-  const [menu, setMenu] = useState<DOMRect | null>(null);
-  return (
-    <>
-      <div className={`row-wrap${busy ? " waking" : ""}`}>
-        <div
-          className="row sleeping"
-          title={`${s.title} · ${kindLabel(s.kind)} · 퇴근함 · ${ago(s.slept_at * 1000)} · ${mb(s.saved_mb)} 아낌`}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            if (!busy) setMenu(new DOMRect(e.clientX, e.clientY, 0, 0));
-          }}
-        >
-          <RowMark kind={s.kind} status="sleeping" />
-          <span className="row-main">
-            <span className="row-title">{s.title}</span>
-          </span>
-          {busy && <Spinner size={12} />}
-        </div>
-        {!busy && (
-          <button
-            type="button"
-            className={`row-more${menu ? " open" : ""}`}
-            title="메뉴"
-            aria-label={`${s.title} 메뉴`}
-            aria-haspopup="menu"
-            aria-expanded={!!menu}
-            onClick={(e) => setMenu(menu ? null : e.currentTarget.getBoundingClientRect())}
-          >
-            <More size={15} />
-          </button>
-        )}
-      </div>
-      {menu && (
-        <SleeperMenu s={s} at={menu} waking={props.waking} onWake={props.onWake} onEnd={props.onEnd} onClose={() => setMenu(null)} />
-      )}
-      {props.error && <p className="row-err">{props.error}</p>}
-    </>
-  );
-}
-
 type RowsProps = PanelProps & {
   agent: Agent;
   menuFor: string | null;
@@ -1082,7 +980,7 @@ export function useMenuBox(at: DOMRect, opener: string, onClose: () => void, dep
 
 /**
  * 프로젝트 줄의 … 메뉴 (오른쪽 클릭도). 프로젝트 빼기: 목록에서만 빼고 폴더는 그대로다.
- * 에이전트가 일하는 폴더는 더하지 않아도 보이니, 그 에이전트를 퇴근시키거나 종료해야 목록에서 빠진다. 그래서 한 번 더 묻는다
+ * 에이전트가 일하는 폴더는 더하지 않아도 보이니, 그 에이전트를 종료해야 목록에서 빠진다. 그래서 한 번 더 묻는다
  * (2026-12-10 「프로젝트 제거하는 방법도 있으면 좋겠어」).
  * 새 에이전트·터미널은 2026-12-15에 뺐다 (「… 메뉴에서 새 에이전트 터미널 안나오게」): 줄에 마우스를 올리면 뜨는 + 가 같은 일을 한다
  */
@@ -1097,12 +995,9 @@ function GroupMenu(
   const leads = list.map((a) => a.lead).filter((d) => d.pane);
   const panes = leads.map((d) => d.pane!);
   const busy = leads.filter((d) => d.status === "working" || d.status === "blocked").length;
-  // 모두 퇴근할 수 있을 때만 퇴근으로 뺀다 (쉬는 Claude, 팀원이 일하지 않을 때)
-  const canSleep = leads.length > 0 && leads.every((d) => d.can_sleep) && props.leaving.length === 0;
-  const remove = (how: "list" | "sleep" | "end") => () => {
+  const remove = (how: "list" | "end") => () => {
     onClose();
     if (root) props.onRemoveProject(root);
-    if (how === "sleep") props.onSleep(panes);
     if (how === "end") panes.forEach(props.onEnd);
   };
   if (asking)
@@ -1118,13 +1013,8 @@ function GroupMenu(
         sub={`에이전트 ${leads.length}명도 같이 끝나요${busy ? ` · ${busy}명은 일하는 중` : ""}`}
         onClose={onClose}
       >
-        <div className={`ask-btns${canSleep ? " stack" : ""}`}>
-          {canSleep && (
-            <button type="button" className="primary" onClick={remove("sleep")} autoFocus title="나중에 퇴근 창에서 같은 대화로 깨울 수 있어요">
-              퇴근하고 빼기
-            </button>
-          )}
-          <button type="button" className={canSleep ? "danger soft" : "danger"} onClick={remove("end")} autoFocus={!canSleep}>
+        <div className="ask-btns">
+          <button type="button" className="danger" onClick={remove("end")} autoFocus>
             종료하고 빼기
           </button>
           <button type="button" onClick={onClose}>
@@ -1175,20 +1065,18 @@ function endEffect({ lead: d, helpers }: Agent): string {
 }
 
 /**
- * 「에이전트 종료」를 누르면 화면 가운데 카드로 한 번 더 묻는다. 목록 줄 · 퇴근한 줄 · 탭의 메뉴가 같이 쓴다.
+ * 「에이전트 종료」를 누르면 화면 가운데 카드로 한 번 더 묻는다. 목록 줄 · 탭의 메뉴가 같이 쓴다.
  * 그림은 목록 줄과 같은 상태 링을 크게, 글은 지금 상태에서 멈추는 것 한 줄 (2026-12-21 「종료, 취소로 나오게 해주고 모달좀 지금 상태에
  * 맞게」 → 2026-12-22 「새 모양이 마음에 안들어」: 메뉴 자리의 작은 칸에 상태 글과 다시 여는 명령까지 적던 것을 시안 A로)
  */
-export function EndAsk(props: { of: Agent | Sleeper; box: React.Ref<HTMLDivElement>; onEnd: () => void; onClose: () => void }) {
+export function EndAsk(props: { of: Agent; box: React.Ref<HTMLDivElement>; onEnd: () => void; onClose: () => void }) {
   const { of } = props;
-  const agent = "lead" in of ? of : null;
-  const { kind, title } = "lead" in of ? of.lead : of;
   return (
     <AskCard
       box={props.box}
-      icon={<RowMark big kind={kind} status={agent ? agent.lead.status : "sleeping"} bg={!!agent && inBackground(agent.lead)} />}
-      title={title}
-      sub={agent ? endEffect(agent) : "퇴근 명부에서 빠져요"}
+      icon={<RowMark big kind={of.lead.kind} status={of.lead.status} bg={inBackground(of.lead)} />}
+      title={of.lead.title}
+      sub={endEffect(of)}
       onClose={props.onClose}
     >
       <div className="ask-btns">
@@ -1203,45 +1091,9 @@ export function EndAsk(props: { of: Agent | Sleeper; box: React.Ref<HTMLDivEleme
   );
 }
 
-/** 퇴근한 줄의 … 메뉴: 깨우기 · 에이전트 종료 (퇴근 명부에서 빼기 = 다시 깨울 수 없다, `EndAsk`로 한 번 더 묻는다) */
-function SleeperMenu(props: {
-  s: Sleeper;
-  at: DOMRect;
-  waking: string | null;
-  onWake: (s: Sleeper) => void;
-  onEnd: (s: Sleeper) => void;
-  onClose: () => void;
-}) {
-  const { s, at, onClose } = props;
-  const [asking, setAsking] = useState(false);
-  const { box, pos } = useMenuBox(at, ".row-more.open", onClose, [asking]);
-  const run = (f: () => void) => () => {
-    onClose();
-    f();
-  };
-  if (asking) return <EndAsk of={s} box={box} onEnd={run(() => props.onEnd(s))} onClose={onClose} />;
-  return (
-    <div className="menu" role="menu" ref={box} style={pos} aria-label={`${s.title} 메뉴`}>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={props.waking !== null}
-        onClick={run(() => props.onWake(s))}
-        title="같은 대화로 같은 자리에 다시 열어요"
-      >
-        <Alarm size={14} /> 깨우기
-      </button>
-      <hr />
-      <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
-        <Power size={14} /> 에이전트 종료
-      </button>
-    </div>
-  );
-}
-
 /** 에이전트 줄의 … 메뉴. 종료는 되돌릴 수 없으니 한 번 더 묻는다. */
 function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => void }) {
-  const { at, onClose, leaving } = props;
+  const { at, onClose } = props;
   // 메뉴를 연 뒤에 바뀐 상태도 따라간다 (`desk`는 메뉴를 열 때의 것)
   const agent = props.agents.find((a) => a.lead.id === props.desk.id) ?? { lead: props.desk, helpers: [], doneHelpers: 0 };
   const desk = agent.lead;
@@ -1258,101 +1110,9 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
   if (asking) return <EndAsk of={agent} box={box} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />;
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${desk.title} 메뉴`}>
-      {/* 구분선은 위에 보기가 있을 때만 (2026-12-17 「이렇게 하나만 있으면 구분선 없애줘」) */}
-      {desk.can_sleep && (
-        <>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={leaving.length > 0}
-            onClick={run(() => props.onSleep([pane]))}
-            title="Ctrl+C로 닫고, 퇴근 목록에서 같은 대화로 다시 깨울 수 있어요"
-          >
-            <Leave size={14} /> 퇴근시키기
-          </button>
-          <hr />
-        </>
-      )}
       <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
         <Power size={14} /> 에이전트 종료
       </button>
-    </div>
-  );
-}
-
-/**
- * 퇴근 창 (2026-12-15 「에이전트에 터미널, 퇴근한 봇들도 있는데 보기가 불편」 → 1안): 쉬는 에이전트 모두 퇴근 + 퇴근 명부(깨우기).
- * 퇴근 명부는 목록 아래에 늘 펼쳐 두던 묶음이었는데, 깨우기는 가끔이라 에이전트 패널 머리의 퇴근 단추와 상태 줄의 「퇴근 N」에서 여는 창으로 옮겼다.
- * 창을 연 것이 첫 누름이라 「모두 퇴근」은 다시 묻지 않는다. 깨우는 동안은 창을 그대로 두고, 깨어난 에이전트는 명부에서 빠진다
- */
-export function SleepMenu(props: {
-  office: Office;
-  agents: Agent[];
-  at: DOMRect;
-  leaving: string[];
-  waking: string | null;
-  errors: Record<string, string>;
-  onSleep: (panes: string[]) => void;
-  onWake: (s: Sleeper) => void;
-  onClose: () => void;
-}) {
-  const { office, at, onClose } = props;
-  const sleepers = office.sleepers;
-  const sleepable = props.agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && d.pane);
-  const sleepableMb = sleepable.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
-  // 여는 단추(패널 머리 · 상태 줄)를 다시 누르면 그 단추가 닫는다
-  const { box, pos } = useMenuBox(at, ".sleep-open", onClose, [sleepers.length, sleepable.length]);
-  return (
-    <div className="menu sl-menu" role="menu" ref={box} style={pos} aria-label="퇴근">
-      {props.leaving.length > 0 ? (
-        <p className="menu-note">퇴근시키는 중… {props.leaving.length}명</p>
-      ) : sleepable.length > 0 ? (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => props.onSleep(sleepable.map((d) => d.pane!))}
-          title="쉬는 Claude를 Ctrl+C로 닫아요. 아래 명부에서 같은 대화로 다시 깨울 수 있어요. 안 읽은 보고가 있는 에이전트는 빼요"
-        >
-          <Leave size={14} /> 쉬는 에이전트 {sleepable.length}명 모두 퇴근
-          <span className="menu-off">{mb(sleepableMb)} 아낌</span>
-        </button>
-      ) : (
-        <p className="menu-note">퇴근시킬 쉬는 에이전트가 없어요</p>
-      )}
-      <hr />
-      <p className="menu-note">퇴근 명부{sleepers.length ? ` ${sleepers.length}` : ""} · 같은 대화로 깨워요</p>
-      {sleepers.length === 0 && <p className="sl-empty">퇴근한 에이전트가 없어요</p>}
-      <div className="sl-list">
-        {sleepers.map((s) => (
-          <div key={s.session} className="sl-row" title={`${kindLabel(s.kind)} · ${s.project} · 퇴근함`}>
-            <KindMark kind={s.kind} size={14} />
-            <span className="sl-main">
-              <span className="sl-title">{s.title}</span>
-              <span className="sl-sub">
-                {s.project} · {ago(s.slept_at * 1000)} · {mb(s.saved_mb)} 아낌
-              </span>
-              {props.errors[s.pane] && <span className="err">{props.errors[s.pane]}</span>}
-            </span>
-            <button
-              type="button"
-              className="pill sl-wake"
-              onClick={() => props.onWake(s)}
-              disabled={props.waking !== null}
-              title="같은 대화로 다시 열어요"
-            >
-              {props.waking === s.pane ? (
-                <>
-                  <Spinner size={12} /> 깨우는 중
-                </>
-              ) : (
-                <>
-                  <Alarm size={13} /> 깨우기
-                </>
-              )}
-            </button>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

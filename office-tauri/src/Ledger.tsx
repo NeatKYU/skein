@@ -22,7 +22,7 @@ import type {
 const STAGES = ["작업", "커밋", "올림", "개발계", "운영"];
 const DAY = 86_400_000;
 
-/** 붙여 넣을 곳: 그 대화(떠 있으면 그 에이전트, 퇴근했으면 깨워서, 닫혔으면 이어서 띄워서) · 새 Claude */
+/** 붙여 넣을 곳: 그 대화(떠 있으면 그 에이전트, 닫혔으면 이어서 띄워서) · 새 Claude */
 export type AskTo = { talk: LedgerTalk } | { fresh: string };
 
 export type LedgerProps = {
@@ -563,7 +563,7 @@ function AskBox(props: RowProps & { id: string; items: LedgerItem[]; group?: Ask
         {talk && (
           <div className="set-seg sm" role="group" aria-label="붙여 넣을 곳">
             <button type="button" className={to === "talk" ? "on" : ""} onClick={() => setTo("talk")} title={talk.title || talk.prompt}>
-              {talk.agent ? "그 대화" : talk.sleeper ? "그 대화 (깨워서)" : "그 대화 (이어서)"}
+              {talk.agent ? "그 대화" : "그 대화 (이어서)"}
             </button>
             <button type="button" className={to === "new" ? "on" : ""} onClick={() => setTo("new")}>
               새 Claude

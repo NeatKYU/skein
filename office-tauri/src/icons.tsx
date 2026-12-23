@@ -156,20 +156,6 @@ export const Terminal = (p: Props) => (
   </Svg>
 );
 
-/** 퇴근시키기: 문 밖으로 나가는 화살표 */
-export const LogOut = (p: Props) => (
-  <Svg {...p}>
-    <path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M16 17l5-5-5-5M21 12H9" />
-  </Svg>
-);
-
-/** 깨우기: 문 안으로 들어오는 화살표 */
-export const LogIn = (p: Props) => (
-  <Svg {...p}>
-    <path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" />
-  </Svg>
-);
-
 export const Close = (p: Props) => (
   <Svg {...p}>
     <path d="M6 6l12 12M18 6 6 18" />
@@ -462,9 +448,7 @@ export const Keyboard = (p: Props) => (
   </Svg>
 );
 
-// ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 찾기 = 문서 + 돋보기,
-//    퇴근 = 수면 모자를 쓰고 자는 로봇 + zz (2026-12-10. 그 전에는 비상구 표지, 나가기 화살표, Zzz),
-//    깨우기 = 자명종
+// ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 찾기 = 문서 + 돋보기
 
 export const Bot = (p: Props) => (
   <Svg {...p}>
@@ -479,26 +463,6 @@ export const Building = (p: Props) => (
   <Svg {...p}>
     <rect x="4" y="3" width="16" height="18" rx="2" />
     <path d="M8 7.5h2M14 7.5h2M8 11.5h2M14 11.5h2M8 15.5h2M14 15.5h2M10.5 21v-2.5h3V21" />
-  </Svg>
-);
-
-/** 퇴근: 수면 모자를 쓰고 자는 에이전트 로봇 + zz (종료는 ⏻ Power). 머리·귀는 왼쪽 아이콘 줄의 에이전트 로봇(`Bot`)과 같고,
- *  눈은 감은 곡선, 안테나 대신 고깔 모자(끝에 방울). 2026-12-10 「에이전트 아이콘 잠든 모습으로 시안 3개」(Zzz·달 안테나·수면 모자,
- *  캔버스 「Skein 퇴근 아이콘 시안 (잠든 로봇)」)에서 수면 모자에 「z 두개만 붙이자」. 그 전에는 비상구 표지였다 */
-export const Leave = (p: Props) => (
-  <Svg {...p}>
-    <rect x="4" y="8" width="16" height="12" rx="3" />
-    <path d="M2 12.5v3M22 12.5v3M7.8 14Q9.3 14.9 10.8 14M13.2 14Q14.7 14.9 16.2 14" />
-    <path fill="currentColor" strokeWidth="1.2" d="M5.8 8.2C6.8 5 9.6 3 13 2.9c2.9-.1 5.4 1.2 6.5 3.5-1.6-.6-3.1 0-3.4 1.8Z" />
-    <circle cx="20.4" cy="7.2" r="1.3" fill="currentColor" stroke="none" />
-    <path strokeWidth="1.5" d="M1 5.2h2.2L1 7.4h2.2M3.8 1h3L3.8 4h3" />
-  </Svg>
-);
-
-export const Alarm = (p: Props) => (
-  <Svg {...p}>
-    <circle cx="12" cy="13" r="7.5" />
-    <path d="M12 9.5V13l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6M6.5 19.5 5 21.5M17.5 19.5l1.5 2" />
   </Svg>
 );
 
