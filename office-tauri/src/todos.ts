@@ -44,7 +44,8 @@ export type Todo = {
   talks: number;
   isNew: boolean;
   project: string | null;
-  rawState: "none" | "reading" | "ready" | "failed";
+  /** `shots` = 글과 댓글은 왔고 첨부를 가져오는 중 */
+  rawState: "none" | "reading" | "shots" | "ready" | "failed";
   raw: Raw | null;
   rawProblem: string | null;
   briefState: "none" | "making" | "ready" | "failed";

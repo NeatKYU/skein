@@ -390,6 +390,17 @@ function useShots(t: Todo, raw: Raw | null, onFile: Props["onFile"]) {
   const groups = useMemo(() => shotGroups(raw?.files ?? []), [raw]);
   const [open, setOpen] = useState<number | null>(null);
   const shots: Shots = (list) => {
+    // 글부터 보이고, 그림 자리는 비워 두었다가 채운다 (다 와도 글이 밀리지 않게)
+    if (t.rawState === "shots")
+      return (
+        <div className="td-shots">
+          {list.map((no) => (
+            <span key={no} className="td-shot wait" role="img" aria-label="첨부를 가져오는 중">
+              <Spinner size={14} />
+            </span>
+          ))}
+        </div>
+      );
     const here = list.map((no) => groups.findIndex((g) => g.no === no)).filter((i) => i >= 0);
     return (
       here.length > 0 && (

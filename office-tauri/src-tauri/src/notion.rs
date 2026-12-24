@@ -1035,8 +1035,9 @@ fn crop(file: &Path, r: &[Value]) {
     let _ = crate::todo_brief::run(&mut c, None, Duration::from_secs(10));
 }
 
-/// 본문 · 댓글 · 그림 · 동영상 장면. 찍은 그림은 `dir`에 둔다. `talks` = 표에서 본 댓글 수
-pub fn page(id: &str, pick: &Pick, dir: &Path, talks: u32) -> Result<Page, Stop> {
+/// 본문 · 댓글 · 그림 · 동영상 장면. 찍은 그림은 `dir`에 둔다. `talks` = 표에서 본 댓글 수.
+/// `early` = 글을 다 읽자마자 (글, 찍을 첨부가 남았나): 그림 찍기와 탭 닫기는 그 뒤로도 한참 걸린다
+pub fn page(id: &str, pick: &Pick, dir: &Path, talks: u32, early: &mut dyn FnMut(&Material, bool)) -> Result<Page, Stop> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| Stop { at: None, say: format!("첨부를 둘 폴더를 만들지 못했어요: {e}") })?;
     let url = page_url(id);
@@ -1079,6 +1080,7 @@ pub fn page(id: &str, pick: &Pick, dir: &Path, talks: u32) -> Result<Page, Stop>
                     todo.push((i, Act::Js("show", json!({ "n": at }))));
                 }
             }
+            early(&out.material, !todo.is_empty());
         } else {
             // 걸음마다 「보이기 → 찍기」가 짝이다. 못 보인 것은 버린다
             for ((i, r), shot) in doing.iter().zip(seen.rows.iter()).zip(seen.shots.iter()) {
@@ -1370,7 +1372,7 @@ mod tests {
                 }
             } else {
                 let dir = PathBuf::from(std::env::var("GGL_TODO_DIR").expect("시험 폴더"));
-                match page(&what, &pick, &dir, 3) {
+                match page(&what, &pick, &dir, 3, &mut |m, shots| println!("글까지 {:?} · 댓글 {} · 첨부 {}", t0.elapsed(), m.comments.len(), if shots { m.media.len() } else { 0 })) {
                     Ok(p) => {
                         // GGL_BRIEF=1이면 정리까지 (Claude를 한 번 더 부른다). GGL_QUIET=1이면 글은 안 찍고 시간 · 개수만
                         let (quiet, read) = (std::env::var("GGL_QUIET").is_ok(), t0.elapsed());

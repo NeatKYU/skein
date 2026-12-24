@@ -1822,6 +1822,7 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .td-shots { display: flex; flex-wrap: wrap; gap: 8px; }
 .td-shot { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 112px; height: 74px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); cursor: pointer; }
 .td-shot:hover { border-color: var(--line-2); }
+.td-shot.wait { border-color: var(--line); color: var(--muted); cursor: default; }
 .td-shot img { max-width: 100%; max-height: 62px; border-radius: 4px; }
 .td-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 24px; height: 24px; padding-left: 2px; box-sizing: border-box; border-radius: 50%; background: rgba(20, 20, 22, 0.72); color: #fff; }
 /* 첨부를 크게 (shotView.tsx): 어두운 바탕(.ask-back) 위의 큰 카드. 그림마다 크기가 달라도 카드는 그대로 */

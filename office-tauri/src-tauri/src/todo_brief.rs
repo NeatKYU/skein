@@ -56,6 +56,11 @@ pub struct Raw {
 /// 1 = 답글을 가르고, 얼굴 글자 · 답글 수가 댓글에 섞이지 않는다 (2026-12-24)
 pub const READ: u32 = 1;
 
+/// 첨부를 찍기 전에 먼저 보일 글과 댓글
+pub fn text_only(m: &Material) -> Raw {
+    Raw { body: m.body.clone(), comments: m.comments.clone(), files: vec![], unseen: m.unseen.clone(), read: READ }
+}
+
 /// 읽은 것을 할 일의 폴더에 둔다
 pub fn keep(m: Material, dir: &Path) -> Result<Raw, String> {
     let _ = std::fs::remove_dir_all(dir);

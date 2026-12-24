@@ -266,6 +266,8 @@ struct Now {
     syncing: bool,
     problems: BTreeMap<Source, String>,
     reading: BTreeSet<String>,
+    /// 읽는 중인 업무에서 먼저 받은 글과 댓글 (+ 찍을 첨부가 남았나). 다 읽으면 `Rec.raw`가 된다
+    early: BTreeMap<String, (Raw, bool)>,
     making: BTreeSet<String>,
     /// 일하고 있던 자리 (일을 끝내면 개발계를 본다)
     busy: HashSet<String>,
@@ -291,28 +293,34 @@ fn step(busy: bool, name: &'static str, failed: bool, ready: bool) -> &'static s
 }
 
 pub fn view() -> View {
-    let (syncing, problems, reading, making) = now(|n| (n.syncing, n.problems.clone(), n.reading.clone(), n.making.clone()));
+    let (syncing, problems, reading, mut early, making) = now(|n| (n.syncing, n.problems.clone(), n.reading.clone(), n.early.clone(), n.making.clone()));
     look(|s| {
         let on: Vec<Pick> = s.picks.iter().filter(|p| p.on).cloned().collect();
         let recent = now_ms() - 2 * DAY_MS;
         let show = |r: &&Rec| {
             on.iter().any(|p| p.id == r.todo.list) && r.checked.as_ref().map_or(r.gone_at.is_none(), |c| c.at > recent)
         };
-        let item = |r: &Rec| Item {
-            rank: notion::rank(&r.todo.facts).0,
-            rank_name: notion::rank(&r.todo.facts).1,
-            talks: notion::talks(&r.todo.edited),
-            is_new: !r.seen && r.checked.is_none(),
-            project: r.project.clone(),
-            raw_state: step(reading.contains(&r.todo.id), "reading", r.raw_problem.is_some(), r.raw.is_some()),
-            raw: r.raw.clone(),
-            raw_problem: r.raw_problem.clone(),
-            brief_state: step(making.contains(&r.todo.id), "making", r.brief_problem.is_some(), r.brief.is_some()),
-            brief: r.brief.clone(),
-            brief_problem: r.brief_problem.clone(),
-            run: r.run.clone(),
-            checked_at: r.checked.as_ref().map(|c| c.at),
-            todo: r.todo.clone(),
+        let mut item = |r: &Rec| {
+            let (raw_state, raw) = match early.remove(&r.todo.id) {
+                Some((raw, shots)) => (if shots { "shots" } else { "ready" }, Some(raw)),
+                None => (step(reading.contains(&r.todo.id), "reading", r.raw_problem.is_some(), r.raw.is_some()), r.raw.clone()),
+            };
+            Item {
+                rank: notion::rank(&r.todo.facts).0,
+                rank_name: notion::rank(&r.todo.facts).1,
+                talks: notion::talks(&r.todo.edited),
+                is_new: !r.seen && r.checked.is_none(),
+                project: r.project.clone(),
+                raw_state,
+                raw,
+                raw_problem: r.raw_problem.clone(),
+                brief_state: step(making.contains(&r.todo.id), "making", r.brief_problem.is_some(), r.brief.is_some()),
+                brief: r.brief.clone(),
+                brief_problem: r.brief_problem.clone(),
+                run: r.run.clone(),
+                checked_at: r.checked.as_ref().map(|c| c.at),
+                todo: r.todo.clone(),
+            }
         };
         View {
             on: !on.is_empty(),
@@ -320,7 +328,7 @@ pub fn view() -> View {
             syncing,
             synced_at: s.read_at,
             problems: problems.into_iter().filter(|(src, _)| on.iter().any(|p| p.source() == *src)).map(|(source, say)| Problem { source, say }).collect(),
-            todos: s.recs.values().filter(show).map(item).collect(),
+            todos: s.recs.values().filter(show).map(&mut item).collect(),
             lists: on.clone(),
         }
     })
@@ -638,7 +646,11 @@ pub fn set_project(id: &str, root: Option<String>) {
 
 /// 에이전트 입력칸에 붙일 글. 보내는 것은 사용자가 한다
 pub fn prompt(id: &str) -> Result<String, String> {
-    look(|s| s.recs.get(id).map(write_prompt)).ok_or_else(|| "없어진 할 일이에요".into())
+    let early = now(|n| n.early.get(id).cloned());
+    let mut r = look(|s| s.recs.get(id).cloned()).ok_or("없어진 할 일이에요")?;
+    let Some((raw, shots)) = early else { return Ok(write_prompt(&r)) };
+    r.raw = Some(raw);
+    Ok(write_prompt(&r) + if shots { "- 첨부 그림은 아직 받지 못했어요. [첨부 1]처럼 적힌 자리가 꼭 필요하면 먼저 물어봐 주세요.\n" } else { "" })
 }
 
 fn write_prompt(r: &Rec) -> String {
@@ -777,7 +789,11 @@ fn read_material(id: &str, pick: &Pick) -> Result<notion::Material, String> {
         Source::Jira => return jira::page(&look(|s| s.jira.clone()).ok_or("설정에서 Jira를 이어 주세요")?, id, &shots),
         Source::Notion => {}
     }
-    let got = notion::page(id, pick, &shots, look(|s| s.recs.get(id).map_or(0, |r| notion::talks(&r.todo.edited))));
+    let talks = look(|s| s.recs.get(id).map_or(0, |r| notion::talks(&r.todo.edited)));
+    let got = notion::page(id, pick, &shots, talks, &mut |m, shots| {
+        now(|n| n.early.insert(id.to_string(), (todo_brief::text_only(m), shots)));
+        changed();
+    });
     note_try(&got.as_ref().map(|_| ()).map_err(Clone::clone), true);
     let p = got.map_err(|e| e.say)?;
     edit(|s| {
@@ -805,11 +821,13 @@ fn read_one(id: &str, force: bool) {
         changed();
         let got = read_material(id, &pick).and_then(|m| todo_brief::keep(m, &media_dir(id)));
         let _ = std::fs::remove_dir_all(notion::shots_dir(&media_dir(id)));
+        // 첨부를 찍다 멈췄으면 글은 남긴다
+        let early = now(|n| n.early.get(id).map(|e| e.0.clone()));
         edit(|s| {
             let Some(r) = s.recs.get_mut(id) else { return };
             r.raw_edited = rec.todo.edited.clone();
             r.raw_problem = got.as_ref().err().cloned();
-            if let Ok(raw) = got {
+            if let Some(raw) = got.ok().or(early) {
                 // 원문이 달라졌으면 예전 정리는 틀린 말이 된다 (읽는 법만 바뀐 것은 달라진 것이 아니다)
                 let same = |old: &Raw| old.body == raw.body && (old.comments == raw.comments || (old.read < READ && rec.raw_edited == rec.todo.edited));
                 if r.raw.as_ref().is_some_and(|old| !same(old)) {
@@ -819,7 +837,7 @@ fn read_one(id: &str, force: bool) {
             }
         });
     }
-    now(|n| n.reading.remove(id));
+    now(|n| (n.early.remove(id), n.reading.remove(id)));
     changed();
 }
 
@@ -860,6 +878,13 @@ enum Job {
     /// 원문 읽기 (사용자가 눌렀나)
     Read(String, bool),
     Brief(String),
+}
+
+/// 그 업무를 읽으라는 것을 모두 뺀다: 뺀 것이 있나
+fn drop_reads(jobs: &mut Vec<Job>, id: &str) -> bool {
+    let n = jobs.len();
+    jobs.retain(|j| !matches!(j, Job::Read(x, _) if x == id));
+    jobs.len() < n
 }
 
 /// 화면에 한 줄로 알릴 것
@@ -931,8 +956,14 @@ pub fn start(on_change: OnChange, on_note: OnNote) {
             let mine = |j: &Job| matches!(j, Job::Read(_, true) | Job::Brief(_));
             match jobs.remove(jobs.iter().rposition(mine).unwrap_or(0)) {
                 Job::Read(id, force) => {
-                    jobs.retain(|j| !matches!(j, Job::Read(x, _) if *x == id));
+                    drop_reads(&mut jobs, &id);
                     read_one(&id, force);
+                    // 읽는 동안 그 줄을 또 누른 것까지 이것으로 됐다 (한 번 더 읽느라 뒤의 업무가 이십 초씩 더 기다렸다)
+                    jobs.extend(slow.try_iter());
+                    if drop_reads(&mut jobs, &id) {
+                        now(|n| n.reading.remove(&id));
+                        changed();
+                    }
                 }
                 Job::Brief(id) => {
                     if jobs.iter().any(|j| matches!(j, Job::Read(x, _) if *x == id)) {
@@ -1244,6 +1275,14 @@ mod tests {
         assert!(stale(&r));
     }
 
+    #[test]
+    fn one_read_answers_every_click() {
+        let mut jobs = vec![Job::Read("a".into(), true), Job::Read("b".into(), true), Job::Brief("a".into()), Job::Read("a".into(), false)];
+        assert!(drop_reads(&mut jobs, "a"));
+        assert!(matches!(&jobs[..], [Job::Read(b, true), Job::Brief(a)] if b == "b" && a == "a"));
+        assert!(!drop_reads(&mut jobs, "a"));
+    }
+
     /// 예전에는 얼굴 글자 · 답글 수가 댓글에 섞였다
     #[test]
     fn comments_read_the_old_way_are_read_again() {
@@ -1324,6 +1363,42 @@ mod tests {
         let t = view().todos.into_iter().find(|t| t.todo.id == one.id).unwrap();
         println!("{} {:?} · 저장소 {:?} · 상태 {:?}\n{}", t.brief_state, t.brief_problem, t.project, t.todo.state, prompt(&one.id).unwrap());
         println!("{:#?}", t.brief);
+    }
+
+    /// 글과 댓글이 첨부보다 먼저 오는지, 읽는 동안 또 눌러도 한 번만 읽는지 진짜 노션으로 (읽기만).
+    /// `GGL_TODO_DIR=<앱의 todos.json을 복사해 둔 시험 폴더> GGL_NOTION_ONE=<첨부가 있는 업무의 id> cargo test text_comes_before -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn text_comes_before_the_shots() {
+        static SEEN: Mutex<Vec<(&str, usize, usize)>> = Mutex::new(Vec::new());
+        let id = std::env::var("GGL_NOTION_ONE").unwrap();
+        edit(|s| s.recs.get_mut(&id).unwrap().raw = None);
+        let (t0, one) = (std::time::Instant::now(), id.clone());
+        start(
+            Box::new(move || {
+                let t = view().todos.into_iter().find(|t| t.todo.id == one).unwrap();
+                let at = (t.raw_state, t.raw.as_ref().map_or(0, |r| r.comments.len()), t.raw.as_ref().map_or(0, |r| r.files.len()));
+                let mut seen = SEEN.lock().unwrap();
+                if seen.last() != Some(&at) {
+                    println!("{:?} {at:?}", t0.elapsed());
+                    seen.push(at);
+                }
+            }),
+            Box::new(|_| {}),
+        );
+        for wait in [6, 6, 0] {
+            open(&id);
+            std::thread::sleep(Duration::from_secs(wait));
+        }
+        let busy = || now(|n| !n.reading.is_empty());
+        while busy() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // 뒤에 남은 읽기가 있으면 곧 다시 시작한다
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!busy(), "한 번 더 읽는다");
+        let states: Vec<&str> = SEEN.lock().unwrap().iter().map(|s| s.0).collect();
+        assert_eq!(states, ["reading", "shots", "ready"]);
     }
 
     /// 보내기 → 개발계 → 완료 체크에 따라 상태가 바뀌는지, 진짜 저장소로 (노션은 열지 않는다)

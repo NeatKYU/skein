@@ -70,6 +70,7 @@ const list: TodoList = {
             rankName: "High",
             talks: 5,
             isNew: true,
+            rawState: q.get("shots") === "wait" ? "shots" : "ready",
             briefState: q.get("brief") === "0" ? "none" : "ready",
             brief: q.get("brief") === "0" ? null : {
               summary: "예약을 마친 고객이 이용 방법을 못 찾는다는 문의가 많아서, 완료 화면의 안내를 짧게 줄이고 눈에 띄게 한다.",
@@ -133,6 +134,7 @@ GET /reservations/{id}
         ],
 };
 
+// `shots=wait` 글은 왔고 첨부를 가져오는 중
 // 화면 찍기용: `fill=<글>`을 노션 링크 칸에 넣고, `press=<CSS 선택자>`를 하나씩 누른다
 const fill = q.get("fill");
 if (fill)
