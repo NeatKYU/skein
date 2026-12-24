@@ -181,6 +181,27 @@ pub struct LoginCode {
     pub url: String,
 }
 
+/// GitHub API 한 번 (할 일, todo_github.rs). 안 되면 사람이 읽을 까닭
+pub fn api(args: &[&str]) -> Result<String, String> {
+    let (bin, path) = gh().ok_or("설정에서 GitHub에 로그인해 주세요")?;
+    let mut cmd = gh_cmd(bin, path);
+    cmd.arg("api").args(args);
+    output(cmd, Duration::from_secs(40)).map_err(|e| {
+        let has = |w: &[&str]| w.iter().any(|w| e.contains(w));
+        if has(&["auth login", "HTTP 401", "GH_TOKEN"]) {
+            "설정에서 GitHub에 다시 로그인해 주세요".into()
+        } else if has(&["rate limit", "HTTP 429"]) {
+            "GitHub이 잠깐 쉬라고 해요. 조금 뒤에 다시 해 주세요".into()
+        } else if has(&["HTTP 403", "HTTP 404", "HTTP 410"]) {
+            "GitHub에서 이 저장소를 볼 권한이 없거나 지워졌어요".into()
+        } else if has(&["error connecting", "dial tcp", "답하지 않아요"]) {
+            "GitHub에 닿지 못했어요. 네트워크를 확인해 주세요".into()
+        } else {
+            format!("GitHub에서 안 됐어요: {}", e.lines().last().unwrap_or("까닭 모름"))
+        }
+    })
+}
+
 fn gh_cmd(bin: &str, path: &str) -> Command {
     let mut cmd = Command::new(bin);
     cmd.env("PATH", path).env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1");

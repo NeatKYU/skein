@@ -245,7 +245,7 @@ export function StatusIcon({ status, small }: { status: Status; small?: boolean 
  * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄은 아이콘을 옅게.
  * 전에는 상태 점과 회사 아이콘이 따로 서서 한 줄에 표시가 둘이었다. 맥박은 링이 링 색으로 퍼진다 (일하는 중 · 안 읽음 · 허락 기다림).
  */
-function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status; bg?: boolean; big?: boolean }) {
+export function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status; bg?: boolean; big?: boolean }) {
   return (
     <span className={`rm ${status}${bg ? " bg" : ""}${big ? " big" : ""}`}>
       <KindMark kind={kind} size={big ? 26 : 13} />

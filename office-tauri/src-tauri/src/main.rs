@@ -29,6 +29,12 @@ mod pick;
 mod search;
 mod term;
 mod usage;
+mod notion;
+mod todo;
+mod todo_brief;
+mod todo_github;
+mod todo_jira;
+mod todo_text;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -199,6 +205,161 @@ async fn github_login(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn github_login_cancel() {
     github::cancel_login();
+}
+
+// ── 할 일 (todo.rs)과 읽어 오는 곳: 노션 (notion.rs) · GitHub (todo_github.rs) · Jira (todo_jira.rs). 바뀔 때마다 "todo-changed"로 목록 전부를 보낸다 ──
+
+/// 노션 표나 Jira의 칸 · 상태를 바꾼다. `reguess` = 상태 칸을 바꿔서 세 상태를 새로 짐작한다
+#[tauri::command]
+async fn todo_pick(pick: notion::Pick, reguess: bool) -> Result<notion::Pick, String> {
+    blocking(move || Ok(todo::save_pick(pick, reguess))).await
+}
+
+#[tauri::command]
+async fn notion_get() -> Result<todo::Link, String> {
+    blocking(|| Ok(todo::link())).await
+}
+
+/// 준비 점검. 크롬에서 노션을 한 번 열어 본다 (십 초쯤)
+#[tauri::command]
+async fn notion_check() -> Result<todo::Link, String> {
+    blocking(|| Ok(todo::link_check())).await
+}
+
+#[tauri::command]
+async fn notion_table(url: String) -> Result<todo::Link, String> {
+    blocking(move || todo::link_table(&url)).await
+}
+
+#[tauri::command]
+async fn notion_forget(id: String) -> Result<todo::Link, String> {
+    blocking(move || Ok(todo::link_forget(&id))).await
+}
+
+/// GitHub에서 무엇을 가져올지 (`want`가 있으면 바꾼다)
+#[tauri::command]
+async fn todo_github(want: Option<todo_github::Want>) -> Result<todo_github::Want, String> {
+    blocking(move || Ok(want.map_or_else(todo::github_want, todo::set_github))).await
+}
+
+#[tauri::command]
+async fn jira_get() -> Result<todo::JiraLink, String> {
+    blocking(|| Ok(todo::jira_get())).await
+}
+
+#[tauri::command]
+async fn jira_link(site: String, email: String, token: String) -> Result<todo::JiraLink, String> {
+    blocking(move || todo::jira_link(&site, &email, &token)).await
+}
+
+#[tauri::command]
+async fn jira_forget() -> Result<todo::JiraLink, String> {
+    blocking(|| Ok(todo::jira_forget())).await
+}
+
+#[tauri::command]
+async fn notion_fix(key: notion::At) -> Result<(), String> {
+    blocking(move || notion::fix(key)).await
+}
+
+#[tauri::command]
+async fn todo_get() -> Result<todo::View, String> {
+    blocking(|| Ok(todo::view())).await
+}
+
+#[tauri::command]
+fn todo_sync() {
+    todo::sync_soon();
+}
+
+/// 앱이 아는 저장소들 (업무마다 어느 저장소 일인지 고를 때)
+#[tauri::command]
+fn todo_roots(roots: Vec<String>) {
+    todo::set_roots(roots);
+}
+
+#[tauri::command]
+async fn todo_auto(on: bool) -> Result<todo::View, String> {
+    blocking(move || {
+        todo::set_auto(on);
+        Ok(todo::view())
+    })
+    .await
+}
+
+/// 열어 봤다 (NEW가 없어지고, 원문이 없으면 읽는다)
+#[tauri::command]
+async fn todo_open(id: String) -> Result<todo::View, String> {
+    blocking(move || {
+        todo::open(&id);
+        Ok(todo::view())
+    })
+    .await
+}
+
+/// 원문을 다시 읽는다
+#[tauri::command]
+async fn todo_read(id: String) -> Result<todo::View, String> {
+    blocking(move || {
+        todo::read_soon(&id);
+        Ok(todo::view())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn todo_shot(id: String, name: String) -> Result<tauri::ipc::Response, String> {
+    blocking(move || todo::shot(&id, &name)).await.map(tauri::ipc::Response::new)
+}
+
+/// 완료 체크. 온 곳의 상태까지 바꾼 다음 돌아온다
+#[tauri::command]
+async fn todo_check(id: String, on: bool) -> Result<todo::View, String> {
+    blocking(move || todo::check(&id, on).map(|_| todo::view())).await
+}
+
+#[tauri::command]
+async fn todo_state(id: String, name: String) -> Result<todo::View, String> {
+    blocking(move || todo::choose_state(&id, &name).map(|_| todo::view())).await
+}
+
+#[tauri::command]
+async fn todo_project(id: String, root: Option<String>) -> Result<todo::View, String> {
+    blocking(move || {
+        todo::set_project(&id, root);
+        Ok(todo::view())
+    })
+    .await
+}
+
+/// AI로 요구사항 정리
+#[tauri::command]
+async fn todo_brief_now(id: String) -> Result<todo::View, String> {
+    blocking(move || {
+        todo::brief_soon(&id);
+        Ok(todo::view())
+    })
+    .await
+}
+
+/// 에이전트 입력칸에 붙일 글
+#[tauri::command]
+fn todo_prompt(id: String) -> Result<String, String> {
+    todo::prompt(&id)
+}
+
+/// 이 자리의 에이전트에게 맡겼다. `resumed` = 전에 맡긴 대화를 다시 연 것
+#[tauri::command]
+async fn todo_started(id: String, pane: String, cwd: String, resumed: bool) -> Result<todo::View, String> {
+    blocking(move || {
+        if resumed {
+            todo::resumed(&id, pane);
+        } else {
+            todo::started(&id, pane, cwd);
+        }
+        Ok(todo::view())
+    })
+    .await
 }
 
 /// gh가 쓸 계정 바꾸기
@@ -825,6 +986,13 @@ async fn account_use(n: usize) -> Result<String, String> {
     blocking(move || account::switch(n)).await
 }
 
+/// 할 일(todo.rs)이 보는 에이전트 자리들
+fn seats(o: &office::Office) -> Vec<todo::Seat> {
+    o.rooms.iter().map(|r| &r.lead).chain(&o.shared).filter_map(|d| {
+        Some(todo::Seat { pane: d.pane.clone()?, status: d.status.clone(), session: d.session.clone(), cwd: d.cwd.clone() })
+    }).collect()
+}
+
 /// 일 장부를 켰는지 (설정 › 실험실 › 일 장부, 2026-12-16). 화면이 켤 때와 설정을 바꿀 때 `ledger_on`으로 알린다.
 /// 알리기 전(창이 아직 안 떴다)과 꺼져 있을 때는 장부를 만들지 않는다 (git fetch도 안 한다)
 static LEDGER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -904,6 +1072,7 @@ fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
         std::thread::sleep(Duration::from_millis(300));
         while rx.try_recv().is_ok() {}
         let next = office::build();
+        todo::on_office(&seats(&next));
         let state = app.state::<Current>();
         let mut current = state.0.lock().unwrap();
         if *current != next {
@@ -964,7 +1133,8 @@ fn main() {
         let dir = Path::new(&home).join("Library/Application Support").join(&context.config().identifier);
         keep::set_dir(dir.clone());
         usage::set_dir(dir.clone());
-        ledger::set_dir(dir);
+        ledger::set_dir(dir.clone());
+        todo::set_dir(dir);
     }
     // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
     if std::env::args().nth(1).as_deref() == Some("keep") {
@@ -1005,6 +1175,15 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || ledger_watch(handle));
             std::thread::spawn(usage::keep_up);
+            let (changed, noted) = (app.handle().clone(), app.handle().clone());
+            todo::start(
+                Box::new(move || {
+                    let _ = changed.emit("todo-changed", todo::view());
+                }),
+                Box::new(move |n| {
+                    let _ = noted.emit("todo-note", n);
+                }),
+            );
             let (left, changed) = (app.handle().clone(), app.handle().clone());
             app.manage(Mobile(mobile::Bridge::new(
                 dir.join("mobile"),
@@ -1103,7 +1282,30 @@ fn main() {
             usage_get,
             usage_folders,
             ledger_resume,
-            ledger_on
+            ledger_on,
+            todo_pick,
+            todo_github,
+            jira_get,
+            jira_link,
+            jira_forget,
+            notion_get,
+            notion_check,
+            notion_table,
+            notion_forget,
+            notion_fix,
+            todo_get,
+            todo_sync,
+            todo_roots,
+            todo_auto,
+            todo_open,
+            todo_read,
+            todo_shot,
+            todo_check,
+            todo_state,
+            todo_project,
+            todo_brief_now,
+            todo_prompt,
+            todo_started
         ])
         .build(context)
         .expect("Skein을 띄우지 못했어요")

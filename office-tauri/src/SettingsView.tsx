@@ -6,11 +6,13 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Bell, Bot, Files, Flask, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
+import { Bell, Bot, Files, Flask, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search, TodoIcon } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
 import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
+import { useTodoItems } from "./todoSettings";
+import type { Pick } from "./todos";
 import { call } from "./bridge";
 import { ago, OwnRelay, PairQR, RelayAddress, relayText, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, type Settings } from "./settings";
@@ -45,12 +47,16 @@ type Props = {
   /** GitHub에서 가져오기 창 */
   onAddGithub: () => void;
   onRemoveProject: (root: string) => void;
+  /** 할 일 탭 (설정 → 할 일에서 이은 뒤) */
+  onTodo: () => void;
+  /** 지금 읽어 오는 묶음들 (이은 도구에 점) */
+  todoLists: Pick[];
 };
 
 /** 묶음 아이콘: 앱에서 같은 것에 쓰는 아이콘 그대로 (2026-12-10 「설정에 있는 아이콘들 앱에서 사용되는 아이콘이랑 다 조금씩 다른데」:
  *  전에는 여기서 따로 그린 그림이라 에이전트 로봇·사무실 건물이 앱 것과 달랐다). 모양 = 편집기 테마의 팔레트, 편집기 = 아이콘 줄의 파일,
  *  프로젝트 = 저장소 고르기의 폴더. 폰 연결·초기화는 앱에 같은 것이 없어서 쓰던 그림을 `icons.tsx`로 옮겼다.
- *  GitHub = 프로젝트 추가 창의 GitHub 마크 */
+ *  GitHub = 프로젝트 추가 창의 GitHub 마크, 할 일 = 로고 메뉴의 할 일 (12-24에 「노션」에서 바꿨다: 안에 노션 · GitHub · Jira) */
 const ICONS = {
   look: Palette,
   notify: Bell,
@@ -58,6 +64,7 @@ const ICONS = {
   editor: Files,
   projects: Folder,
   github: GithubMark,
+  todo: TodoIcon,
   phone: Phone,
   keys: Keyboard,
   lab: Flask,
@@ -268,13 +275,16 @@ function KeyInput({ sc, onNote }: { sc: Shortcut; onNote: (id: ShortcutId, text:
   );
 }
 
-function Row({ title, desc, children, below }: { title: string; desc?: string; children?: ReactNode; below?: ReactNode }) {
+/** `head` = 제목 자리에 대신 그릴 것 (null이면 제목 자리를 두지 않는다) */
+function Row({ title, head = <b>{title}</b>, desc, children, below }: { title: string; head?: ReactNode; desc?: string; children?: ReactNode; below?: ReactNode }) {
   return (
     <div className="set-row">
-      <span className="set-text">
-        <b>{title}</b>
-        {desc && <small>{desc}</small>}
-      </span>
+      {head !== null && (
+        <span className="set-text">
+          {head}
+          {desc && <small>{desc}</small>}
+        </span>
+      )}
       {children && <span className="set-control">{children}</span>}
       {below && <div className="set-below">{below}</div>}
     </div>
@@ -319,7 +329,7 @@ function Stepper({ value, min, max, unit, onChange }: { value: number; min: numb
 }
 
 /** 한 줄: 찾기에 쓸 글(title·desc·words)과 그리는 법 */
-type Item = { key: string; title: string; desc?: string; words?: string; node?: ReactNode; below?: ReactNode };
+type Item = { key: string; title: string; head?: ReactNode; desc?: string; words?: string; node?: ReactNode; below?: ReactNode };
 type Section = { id: SectionId; name: string; note?: string; items: Item[] };
 
 /** 다음에 열(또는 지금 열린) 설정 탭에서 보일 묶음 (탭 줄 + 메뉴의 "에이전트 고르기·더하기…") */
@@ -372,6 +382,15 @@ export default function SettingsView(props: Props) {
         return gh.reload();
       })
       .catch((e) => setGhNote(String(e).replace(/^Error: /, "")));
+  const todoItems = useTodoItems({
+    on: sel === "todo" || !!q.trim(),
+    q,
+    lists: props.todoLists,
+    gh,
+    onTodo: props.onTodo,
+    onAccount: () => setSel("github"),
+    Toggle,
+  });
   /** QR을 띄운 때의 등록된 폰 수 (폰이 늘면 등록된 것이라 QR을 닫는다). 안 띄웠으면 null */
   const [qrFrom, setQrFrom] = useState<number | null>(null);
   useEffect(() => {
@@ -697,6 +716,12 @@ export default function SettingsView(props: Props) {
       ],
     },
     {
+      id: "todo",
+      name: "할 일",
+      note: "나에게 맡겨진 업무를 한곳에 모아요",
+      items: todoItems,
+    },
+    {
       id: "phone",
       name: "폰 연결",
       note: "폰 앱에서 에이전트를 보고, 글을 보내고, 허락해요. 같은 Wi-Fi면 맥에 바로, 밖에서는 중계 서버를 거쳐요",
@@ -929,7 +954,7 @@ export default function SettingsView(props: Props) {
                   {sec.note && <small>{sec.note}</small>}
                 </div>
                 {sec.items.map((it) => (
-                  <Row key={it.key} title={it.title} desc={it.desc} below={it.below}>
+                  <Row key={it.key} title={it.title} head={it.head} desc={it.desc} below={it.below}>
                     {it.node}
                   </Row>
                 ))}

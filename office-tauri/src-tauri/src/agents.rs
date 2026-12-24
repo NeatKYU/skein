@@ -117,7 +117,7 @@ pub fn installed(extra: &[String], cache: &std::path::Path, refresh: bool) -> (V
     (entries, extra)
 }
 
-fn lookup(names: &[String]) -> HashMap<String, Option<String>> {
+pub fn lookup(names: &[String]) -> HashMap<String, Option<String>> {
     let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/')).unwrap_or_else(|| "/bin/zsh".into());
     // 이름은 위에서 글자를 걸렀다 (셸에 그대로 넣어도 된다). 찾은 것만 "이름\t자리"로 찍는다.
     let script = format!(

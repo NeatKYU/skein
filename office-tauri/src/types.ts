@@ -307,7 +307,9 @@ export type Tab =
   /** 설정 (하나만) */
   | { key: string; kind: "settings" }
   /** 일 장부 (하나만, 2026-12-15): 에이전트로 한 일이 어디까지 나갔는지 */
-  | { key: string; kind: "ledger" };
+  | { key: string; kind: "ledger" }
+  /** 할 일 (하나만, 2026-12-23): 노션에서 나에게 맡겨진 업무 */
+  | { key: string; kind: "todo" };
 
 // ── 일 장부 (ledger.rs) ──
 

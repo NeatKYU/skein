@@ -17,7 +17,9 @@ import { SearchPanel } from "./search";
 import GitGraph from "./GitGraph";
 import { AddProjectDialog } from "./github";
 import { getSettings, launchArgs, setSettings, useSettings } from "./settings";
+import { runAgent, useTodos, type Todo, type TodoList } from "./todos";
 import SettingsView, { showSettingsSection } from "./SettingsView";
+import { showTodoSource } from "./todoSettings";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
 import { Start } from "./Start";
 import { dropFolder, onDrop, overTerminal } from "./drops";
@@ -45,6 +47,7 @@ import {
   Gear,
   GitGraph as GitIcon,
   Ledger as LedgerIcon,
+  TodoIcon,
   PanelLeft,
   Pin,
   Plus,
@@ -55,6 +58,8 @@ import {
 } from "./icons";
 import { DiskItem } from "./disk";
 import type { Activity, Agent, FileFlags, FileRef, LedgerItem, LedgerTalk, Office, OpenRequest, Project, Tab } from "./types";
+/** 할 일 (노션을 이었을 때만): 열 때 불러온다 */
+const TodoView = lazy(() => import("./Todo").then((m) => ({ default: m.TodoView })));
 /** 일 장부 (실험실, `labLedger`): 켜고 열 때만 불러온다 */
 const LedgerView = lazy(() => import("./Ledger").then((m) => ({ default: m.LedgerView })));
 
@@ -125,6 +130,7 @@ function tabTitle(t: Tab): string {
   if (t.kind === "term") return t.title;
   if (t.kind === "settings") return "설정";
   if (t.kind === "ledger") return "일 장부";
+  if (t.kind === "todo") return "할 일";
   return `깃 그래프 · ${base(t.root)}`;
 }
 
@@ -237,7 +243,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
-  /** 로고를 누르면 펴는 메뉴 (깃 그래프 · 일 장부 · 설정)의 자리 */
+  /** 로고를 누르면 펴는 메뉴 (할 일 · 깃 그래프 · 일 장부 · 설정)의 자리 */
   const [dockMenu, setDockMenu] = useState<DOMRect | null>(null);
   /** 탭 오른쪽 클릭 메뉴를 연 탭과 누른 자리 */
   const [tabMenu, setTabMenu] = useState<{ key: string; at: DOMRect } | null>(null);
@@ -316,6 +322,16 @@ export default function App() {
     };
   }, []);
   const settings = useSettings();
+  // 할 일 (노션): 이은 표가 있으면 도크에 단추가 생기고, 다 끊으면 탭도 닫는다
+  const [todos, setTodos] = useTodos(allRoots);
+  const todoOn = todos?.on;
+  useEffect(() => {
+    if (todoOn === false && tabsRef.current.some((t) => t.key === "todo")) closeTab("todo");
+  }, [todoOn]);
+  useEffect(() => {
+    const off = listenTo<{ kind: "landed"; title: string; state: string }>("todo-note", (n) => say(`${n.title} · 개발계에 올라가서 「${n.state}」로 바꿨어요`));
+    return () => void off.then((f) => f());
+  }, []);
   // 일 장부는 실험실 (2026-12-16 「일 장부도 실험기능으로 넣어두고 개발할게」): 끄면 단추 · 배지 · 탭을 빼고,
   // Rust에 알려 뒤에서 10분마다 장부를 만드는 일(git fetch 포함)도 쉬게 한다 (`ledger_on`)
   const labLedger = settings.labLedger;
@@ -480,6 +496,7 @@ export default function App() {
     if (getSettings().startTab === "git" && root) openGit(root);
   }, []);
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
+  const openTodo = () => addTab({ key: "todo", kind: "todo" });
   const openLedger = () => addTab({ key: "ledger", kind: "ledger" });
   const saveProjects = (ps: string[]) => {
     setProjects(ps);
@@ -596,6 +613,7 @@ export default function App() {
       if (t.kind === "agent" && !agents.some((a) => a.lead.id === t.id.split("/")[0]) && !office?.shells.some((x) => x.pane === t.id)) continue;
       if (t.kind === "term" && !office?.shells.some((x) => x.pane === t.pane)) continue;
       if (t.kind === "ledger" && !labLedger) continue;
+      if (t.kind === "todo" && !todos?.on) continue;
       const ts = tabsRef.current;
       const pins = ts.filter((x) => pinnedRef.current.has(x.key)).length;
       const at = c.pinned ? Math.min(c.at, pins) : Math.min(Math.max(c.at, pins), ts.length);
@@ -811,6 +829,7 @@ export default function App() {
         setSettings({ labLedger: true }, { save: false });
         openLedger();
       }
+      if (q.get("todo")) openTodo();
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
@@ -1045,6 +1064,42 @@ export default function App() {
     }
     if (id) askAgent(id, text);
   };
+  // ── 할 일의 단추 (Todo.tsx) ──
+  /** 업무 하나를 새 Claude에게: 그 저장소에서 띄우고 정리한 요구사항을 입력칸에 붙인다. 보내는 것(Enter)은 사용자가 */
+  const todoRun = async (t: Todo, root: string) => {
+    say("Claude 켜는 중…");
+    try {
+      const text = await call<string>("todo_prompt", { id: t.id });
+      const id = await call<string>("new_tab", { cwd: root, agent: "claude", args: launchArgs("claude"), command: null, name: null, rules: null });
+      // 쉬게 된 다음에 맡긴 것으로 적는다: 막 뜨는 동안 「일하는 중」으로 보이면 보내기도 전에 노션 상태가 바뀐다
+      await whenReady(id);
+      setTodos(await call<TodoList>("todo_started", { id: t.id, pane: id, cwd: root, resumed: false }));
+      askAgent(id, text);
+    } catch (e) {
+      say(`열지 못했어요: ${e}`);
+    }
+  };
+  /** 맡긴 대화로: 떠 있으면 그 탭, 닫혔으면 같은 대화로 다시 띄워서 */
+  const todoTalk = async (t: Todo) => {
+    if (!t.run) return;
+    const { session, cwd } = t.run;
+    const alive = runAgent(t, agentsRef.current);
+    if (alive) {
+      openAgent(alive.lead.id, true);
+      return focusTerm();
+    }
+    if (!session) return say("그 대화는 남아 있지 않아요");
+    say("대화를 이어서 띄우는 중…");
+    try {
+      const id = await call<string>("ledger_resume", { cwd, session, args: launchArgs("claude") });
+      setTodos(await call<TodoList>("todo_started", { id: t.id, pane: id, cwd, resumed: true }));
+      await whenReady(id);
+      openAgent(id, true);
+      focusTerm();
+    } catch (e) {
+      say(`대화를 열지 못했어요: ${e}`);
+    }
+  };
   const ledgerPush = async (item: LedgerItem) => {
     try {
       await call("git_run", { root: item.root, op: { kind: "push", remote: "origin", refspec: item.branch, upstream: !item.upstream } });
@@ -1139,8 +1194,10 @@ export default function App() {
     </ActButton>
   );
   // 가운데에 여는 화면은 모두 메뉴 하나에 (2026-12-23 「메뉴가 많아져서 개편」 → 캔버스 「왼쪽 메뉴 (12-23)」 시안 3 + 「메뉴 아이콘을 하나 추가해줘 접는 아이콘 왼편에」).
-  // 화면이 늘면 여기에 한 줄을 더한다. 여는 곳은 로고 하나 (12-24 「로고에만 하고 메뉴아이콘은 없애줘」): 손댈 것이 있으면 로고 모서리에 점
+  // 화면이 늘면 여기에 한 줄을 더한다. 여는 곳은 로고 하나 (12-24 「로고에만 하고 메뉴아이콘은 없애줘」): 새 업무 · 손댈 것이 있으면 로고 모서리에 점
+  const todoNew = todos?.todos.filter((t) => t.isNew).length ?? 0;
   const places: Place[] = [
+    ...(todos?.on ? [{ kind: "todo" as const, name: "할 일", icon: <TodoIcon size={16} />, open: openTodo, news: todoNew ? `NEW ${todoNew}` : null }] : []),
     { kind: "git", name: "깃 그래프", icon: <GitIcon size={16} />, open: () => void (activeTab?.kind !== "git" && toggleGit()), key: "git" },
     ...(labLedger ? [{ kind: "ledger" as const, name: "일 장부", icon: <LedgerIcon size={16} />, open: openLedger, news: ledgerNeed ? String(ledgerNeed) : null }] : []),
     { kind: "settings", name: "설정", icon: <Gear size={16} />, open: openSettings, key: "settings" },
@@ -1339,6 +1396,8 @@ export default function App() {
                 <Gear size={13} />
               ) : t.kind === "ledger" ? (
                 <LedgerIcon size={13} />
+              ) : t.kind === "todo" ? (
+                <TodoIcon size={13} />
               ) : (
                 <GitIcon size={13} />
               );
@@ -1485,6 +1544,25 @@ export default function App() {
               </Suspense>
             </div>
           )}
+          {activeTab?.kind === "todo" && todos?.on && (
+            <Suspense fallback={null}>
+              <TodoView
+                list={todos}
+                onList={setTodos}
+                agents={agents}
+                roots={allRoots.filter((r) => !noteRootsRef.current.has(r))}
+                onRun={todoRun}
+                onTalk={(t) => void todoTalk(t)}
+                onFile={(abs) => openFile({ root: abs.slice(0, abs.lastIndexOf("/")), path: base(abs) })}
+                onSettings={(source) => {
+                  if (source) showTodoSource(source);
+                  showSettingsSection("todo");
+                  openSettings();
+                }}
+                say={say}
+              />
+            </Suspense>
+          )}
           {activeTab?.kind === "ledger" && labLedger && (
             <Suspense fallback={null}>
               <LedgerView
@@ -1510,6 +1588,8 @@ export default function App() {
               onAddProject={() => void addProject()}
               onAddGithub={() => setAdding({ step: "github" })}
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
+              onTodo={openTodo}
+              todoLists={todos?.lists ?? []}
             />
           )}
           {/* 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다 */}
@@ -1645,7 +1725,7 @@ const menuArrows = (box: React.RefObject<HTMLDivElement | null>) => (e: React.Ke
 };
 
 /** 로고 메뉴의 한 줄: 가운데에 여는 화면. `news` = 새로 볼 것 (오른쪽에 진하게, 없으면 단축키) */
-type Place = { kind: "git" | "ledger" | "settings"; name: string; icon: React.ReactNode; open: () => void; news?: string | null; key?: ShortcutId };
+type Place = { kind: "todo" | "git" | "ledger" | "settings"; name: string; icon: React.ReactNode; open: () => void; news?: string | null; key?: ShortcutId };
 
 /** 로고를 누르면 펴지는 메뉴. 지금 열린 화면은 브랜드 색. `onUnfold` = 도크를 접었을 때만 있는 맨 윗줄 */
 function DockMenu({ at, places, now, onUnfold, onClose }: { at: DOMRect; places: Place[]; now: string | null; onUnfold?: () => void; onClose: () => void }) {

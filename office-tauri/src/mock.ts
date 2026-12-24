@@ -738,6 +738,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   }
   // 빈 화면 시작 화면 (mockUsage.ts): usage=wait|fail|empty
   if (cmd === "usage_get" || cmd === "usage_folders") return (await import("./mockUsage")).mockUsage(cmd) as Promise<T>;
+  // 할 일 · 노션 (mockTodo.ts): todo=1|wait|login|empty, notion=new|ready|name|on …
+  if (/^(todo|notion|jira)_/.test(cmd)) return (await import("./mockTodo")).mockTodo(cmd, args ?? {}) as Promise<T>;
   // 일 장부 (mockLedger.ts): ledger=setup|found면 처음 설정부터
   if (cmd.startsWith("ledger_")) {
     const { LEDGER, CANDIDATES, FOUND } = await import("./mockLedger");

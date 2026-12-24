@@ -155,7 +155,7 @@ fn toplevel(cwd: &str) -> Option<String> {
 }
 
 /// `git@github.com:wegooli/x.git` · `https://github.com/wegooli/x` → `wegooli/x`
-fn remote_key(root: &str) -> Option<String> {
+pub fn remote_key(root: &str) -> Option<String> {
     let url = git1(root, &["remote", "get-url", "origin"])?;
     let url = url.trim_end_matches('/').trim_end_matches(".git");
     let path = match url.split_once("://") {
@@ -1263,6 +1263,37 @@ fn branch_ref(root: &str, name: &str) -> Option<String> {
     exists(root, &l).then_some(l)
 }
 
+/// 할 일(todo.rs): 업무 번호(`TASK-1788`)가 적힌 커밋이 `since` 뒤에 이 저장소의 개발계 브랜치로 들어갔나 → (브랜치, 커밋).
+/// 개발계 브랜치는 장부에서 확인한 규칙, 없으면 저장소에서 찾은 것 (한 번 찾으면 기억한다)
+pub fn landed(cwd: &str, id: &str, since: i64) -> Option<(String, String)> {
+    static GUESS: Mutex<Option<HashMap<String, Target>>> = Mutex::new(None);
+    let root = toplevel(cwd)?;
+    let key = remote_key(&root).unwrap_or_default();
+    let saved = config().repos.into_iter().find(|r| (!key.is_empty() && r.key == key) || r.root == root).map(|r| r.dev);
+    let dev = match saved.filter(|d| *d != Target::Unknown) {
+        Some(d) => d,
+        None => {
+            let known = GUESS.lock().unwrap().get_or_insert_with(HashMap::new).get(&root).cloned();
+            known.unwrap_or_else(|| {
+                let d = guessed(&detect(&key, &root)).dev;
+                GUESS.lock().unwrap().get_or_insert_with(HashMap::new).insert(root.clone(), d.clone());
+                d
+            })
+        }
+    };
+    let Target::Branch { name } = dev else { return None };
+    if fetch_due(&root) {
+        git(&root, &["fetch", "--quiet", "origin"]);
+    }
+    let rev = format!("refs/remotes/origin/{name}");
+    let log = git(&root, &["log", &rev, "-50", "--fixed-strings", &format!("--grep={id}"), "--format=%H%x1f%ct%x1f%B%x1e"])?;
+    log.split('\u{1e}').find_map(|c| {
+        let mut f = c.trim().splitn(3, '\u{1f}');
+        let (hash, at, text) = (f.next()?, f.next()?.parse::<i64>().ok()?, f.next()?);
+        (at * 1000 >= since && task_ids(text).iter().any(|t| t == id)).then(|| (name.clone(), hash.to_string()))
+    })
+}
+
 fn latest_tag(all: &[(String, i64)], globs: &[String]) -> Option<String> {
     all.iter().find(|(t, _)| globs.iter().any(|g| glob(g, t))).map(|(t, _)| t.clone())
 }
@@ -1930,7 +1961,7 @@ fn judge(items: &mut [Item], now: i64) {
 }
 
 /// 작업 번호 (`TASK-1788`, `CQ3-F2`는 아님): 대문자 둘 이상 + `-` + 숫자
-fn task_ids(text: &str) -> Vec<String> {
+pub fn task_ids(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
