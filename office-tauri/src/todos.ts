@@ -15,10 +15,12 @@ export type Brief = {
   requirements: Need[];
   questions: string[];
 };
+/** 댓글 하나. `reply` = 앞 댓글에 단 답글 (노션만) */
+export type Said = { who: string; at: string; text: string; reply?: boolean };
 /** 업무에 적힌 그대로. `body`는 줄 앞에 `# ` · `- ` · `- [x] ` · `> ` · `| `, 첨부가 있던 자리에 `[첨부 2]` */
 export type Raw = {
   body: string;
-  comments: { who: string; at: string; text: string }[];
+  comments: Said[];
   files: string[];
   /** 열지 못한 첨부 */
   unseen: string[];
@@ -113,6 +115,28 @@ export function commonDue(todos: Todo[]): string | null {
   for (const t of open) if (t.due) n.set(t.due, (n.get(t.due) ?? 0) + 1);
   const [due, count] = [...n].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
   return count > 1 && count * 2 > open.length ? due : null;
+}
+
+/** 댓글과 그 답글들 */
+export function threads(comments: Said[]): Said[][] {
+  const out: Said[][] = [];
+  for (const c of comments) {
+    if (c.reply && out.length) out[out.length - 1].push(c);
+    else out.push([c]);
+  }
+  return out;
+}
+
+/** 얼굴 색 (0~5, 나는 -1). 이름으로 정해서 업무를 옮겨도 같고, 한 업무 안에서는 되도록 겹치지 않게 */
+export function faceColors(comments: Said[], me: string): Map<string, number> {
+  const out = new Map([[me, -1]]);
+  for (const { who } of comments) {
+    if (out.has(who)) continue;
+    let n = [...who].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 6, 0);
+    for (let i = 0; i < 5 && [...out.values()].includes(n); i++) n = (n + 1) % 6;
+    out.set(who, n);
+  }
+  return out;
 }
 
 /** 첨부 묶음: 그림은 한 장씩, 동영상은 장면들(`2-01.jpg` …)을 하나로. `no` = `[첨부 2]`의 2 */

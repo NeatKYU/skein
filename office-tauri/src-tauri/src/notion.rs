@@ -202,12 +202,15 @@ pub struct Media {
     pub shots: Vec<(u64, PathBuf)>,
 }
 
-/// 댓글 하나. 시각은 노션에 보이는 그대로 (「12월 20일」 · 「어제」)
+/// 댓글 하나. 시각은 「12월 20일」 (올해가 아니면 「2025년 12월 20일」)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Said {
     pub who: String,
     pub at: String,
     pub text: String,
+    /// 앞 댓글에 단 답글 (노션만)
+    #[serde(default)]
+    pub reply: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1114,7 +1117,7 @@ fn read_page(seen: &Seen, m: &mut Material) {
                 None => continue,
             },
             "said" => {
-                m.comments.push(Said { who: t, at: r.get(2).map(text).unwrap_or_default(), text: String::new() });
+                m.comments.push(Said { who: t, at: r.get(2).map(text).unwrap_or_default(), text: String::new(), reply: r.get(3) == Some(&json!(1)) });
                 continue;
             }
             "img" | "film" => {
@@ -1256,9 +1259,9 @@ mod tests {
     #[test]
     fn long_text_is_joined_back() {
         let mut m = Material::default();
-        read_page(&seen(json!([["body", "앞"], ["+", "뒤"], ["img", 2, "body", "b1"], ["said", "규", "어제"], ["talk", "안"], ["+", "녕"], ["said", "가람", "오늘"], ["img", 0, "comment", "c1", 1], ["cant", "embed", "https://loom.com/x"]])), &mut m);
+        read_page(&seen(json!([["body", "앞"], ["+", "뒤"], ["img", 2, "body", "b1"], ["said", "규", "12월 20일", 0], ["talk", "안"], ["+", "녕"], ["said", "가람", "12월 21일", 1], ["img", 0, "comment", "c1", 1], ["cant", "embed", "https://loom.com/x"]])), &mut m);
         assert_eq!(m.body, "앞뒤\n[첨부 1]\n");
-        assert_eq!(m.comments.iter().map(|c| (c.who.as_str(), c.at.as_str(), c.text.as_str())).collect::<Vec<_>>(), [("규", "어제", "안녕\n"), ("가람", "오늘", "[첨부 2]\n")]);
+        assert_eq!(m.comments.iter().map(|c| (c.who.as_str(), c.at.as_str(), c.text.as_str(), c.reply)).collect::<Vec<_>>(), [("규", "12월 20일", "안녕\n", false), ("가람", "12월 21일", "[첨부 2]\n", true)]);
         assert_eq!(m.media.iter().map(|x| (x.url.as_str(), x.from)).collect::<Vec<_>>(), [("b1#2", "body"), ("c1#0", "comment")]);
         assert_eq!(m.unseen, ["https://loom.com/x"]);
     }
@@ -1373,7 +1376,7 @@ mod tests {
                         let (quiet, read) = (std::env::var("GGL_QUIET").is_ok(), t0.elapsed());
                         let raw = crate::todo_brief::keep(p.material, &dir.join("out")).unwrap();
                         println!("읽기 {read:?} · 상태 {:?} · 본문 {}줄 · 댓글 {} · 첨부 {} · 못 연 것 {}", p.state, raw.body.lines().count(), raw.comments.len(), raw.files.len(), raw.unseen.len());
-                        println!("댓글마다 (날짜, 줄 수): {:?}", raw.comments.iter().map(|c| (c.at.as_str(), c.text.lines().count())).collect::<Vec<_>>());
+                        println!("댓글마다 (날짜, 줄 수, 답글): {:?}", raw.comments.iter().map(|c| (c.at.as_str(), c.text.lines().count(), c.reply)).collect::<Vec<_>>());
                         if !quiet {
                             println!("{:?} {:?} {:?}\n{:?}\n{raw:#?}", p.due, p.created, p.end, p.facts);
                         }

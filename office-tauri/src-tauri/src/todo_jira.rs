@@ -202,7 +202,7 @@ impl Jira {
         m.body = put(&f["description"], "body");
         for c in &talks {
             let text = put(&c["body"], "comment");
-            m.comments.push(Said { who: c["author"]["displayName"].as_str().unwrap_or_default().into(), at: text::said_at(c["created"].as_str().unwrap_or_default()), text });
+            m.comments.push(Said { who: c["author"]["displayName"].as_str().unwrap_or_default().into(), at: text::said_at(c["created"].as_str().unwrap_or_default()), text, reply: false });
         }
         // 글에 안 나온 그림은 본문 끝에
         for i in 0..shots.len() {

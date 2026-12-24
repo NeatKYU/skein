@@ -48,13 +48,19 @@ pub struct Raw {
     pub files: Vec<String>,
     /// 우리가 못 연 것
     pub unseen: Vec<String>,
+    /// 읽을 때의 `READ`
+    pub read: u32,
 }
+
+/// 읽는 법이 바뀌면 올린다. 이보다 예전에 읽은 노션 댓글은 다시 읽는다 (todo.rs의 `stale`).
+/// 1 = 답글을 가르고, 얼굴 글자 · 답글 수가 댓글에 섞이지 않는다 (2026-12-24)
+pub const READ: u32 = 1;
 
 /// 읽은 것을 할 일의 폴더에 둔다
 pub fn keep(m: Material, dir: &Path) -> Result<Raw, String> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| format!("첨부를 둘 폴더를 만들지 못했어요: {e}"))?;
-    let mut raw = Raw { body: m.body, comments: m.comments, files: vec![], unseen: m.unseen };
+    let mut raw = Raw { body: m.body, comments: m.comments, files: vec![], unseen: m.unseen, read: READ };
     for (i, x) in m.media.iter().enumerate() {
         let n = i + 1;
         for (k, (_, from)) in x.shots.iter().enumerate() {
@@ -84,7 +90,8 @@ pub fn plain(raw: &Raw) -> String {
     let mut o = format!("## 본문\n{}\n", if raw.body.trim().is_empty() { "(비어 있음)".into() } else { clip(raw.body.trim_end(), 24_000) });
     if !raw.comments.is_empty() {
         o.push_str("\n## 댓글 (오래된 것부터)\n");
-        raw.comments.iter().for_each(|c| o.push_str(&format!("- {} ({}): {}\n", c.who, c.at, clip(c.text.trim(), 2_000))));
+        // 답글은 들여 쓴다
+        raw.comments.iter().for_each(|c| o.push_str(&format!("{}- {} ({}): {}\n", if c.reply { "  " } else { "" }, c.who, c.at, clip(c.text.trim(), 2_000))));
     }
     o
 }
@@ -249,10 +256,11 @@ mod tests {
             f
         };
         let media = |video, from, shots| crate::notion::Media { url: String::new(), name: String::new(), video, from, shots };
-        let said = Said { who: "가람".into(), at: "12월 20일".into(), text: "두 줄로\n".into() };
+        let said = Said { who: "가람".into(), at: "12월 20일".into(), text: "두 줄로\n".into(), reply: false };
+        let answer = Said { who: "나래".into(), at: "12월 21일".into(), text: "네\n".into(), reply: true };
         let m = Material {
             body: "고쳐 주세요\n[첨부 1]\n".into(),
-            comments: vec![said],
+            comments: vec![said, answer],
             media: vec![media(false, "body", vec![(0, shot("a"))]), media(true, "body", vec![(1, shot("b")), (9, shot("c"))]), media(false, "comment", vec![])],
             unseen: vec![],
         };
@@ -261,7 +269,7 @@ mod tests {
         assert_eq!(names, ["1.jpg", "2-01.jpg", "2-02.jpg"]);
         assert_eq!(raw.unseen, ["댓글의 그림"]);
         assert_eq!((label(&raw.files[0]), label(&raw.files[2])), ("첨부 1".into(), "첨부 2의 장면 2".into()));
-        assert_eq!(plain(&raw), "## 본문\n고쳐 주세요\n[첨부 1]\n\n## 댓글 (오래된 것부터)\n- 가람 (12월 20일): 두 줄로\n");
+        assert_eq!(plain(&raw), "## 본문\n고쳐 주세요\n[첨부 1]\n\n## 댓글 (오래된 것부터)\n- 가람 (12월 20일): 두 줄로\n  - 나래 (12월 21일): 네\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

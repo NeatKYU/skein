@@ -5,13 +5,14 @@
 // 노션 · GitHub · Jira의 일이 한 목록에 (12-24). 둘 이상을 이었을 때만 줄 앞에 온 곳의 마크가 붙는다.
 // 상태 이름은 온 곳의 것 그대로. 완료는 사람이 체크할 때만 (운영은 사용자가 직접 올린다).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ago, inBackground, Loading, RowMark } from "./agents";
 import { GithubMark, JiraMark, NotionMark } from "./brandIcons";
 import { call } from "./bridge";
-import { Check, Gear, Message, OutLink, Spinner } from "./icons";
+import { Check, ChevronDown, Close, Gear, Message, OutLink, Spinner } from "./icons";
 import { ShotView, useShot } from "./shotView";
 import { Splitter, useStoredSize } from "./split";
-import { blocks, commonDue, dday, daysLeft, groupTodos, runAgent, shotGroups, sourceOf, SOURCE_NAME, type Raw, type Source, type Todo, type TodoList } from "./todos";
+import { blocks, commonDue, dday, daysLeft, faceColors, groupTodos, runAgent, shotGroups, sourceOf, SOURCE_NAME, threads, type Raw, type Said, type Source, type Todo, type TodoList } from "./todos";
 import type { Agent } from "./types";
 
 type Props = {
@@ -40,9 +41,13 @@ const MARKS = { notion: NotionMark, github: GithubMark, jira: JiraMark };
 const isReview = (t: Todo) => t.list === "github:reviews";
 /** 고른 업무. 다른 탭에 갔다 와도 그대로 */
 let lastPick: string | null = null;
+/** 댓글 칸을 열어 두었나. 업무를 옮겨도 × 를 누를 때까지 그대로 */
+let lastTalks = false;
 
 export function TodoView(p: Props) {
   const [at, setAt] = useState(lastPick);
+  const [talks, setTalks] = useState(lastTalks);
+  const showTalks = (on: boolean) => setTalks((lastTalks = on));
   /** 날짜가 바뀌면 D-day도 바뀐다 */
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -113,7 +118,7 @@ export function TodoView(p: Props) {
             {group("done", "오늘 끝낸 일", g.done)}
           </nav>
           <Splitter dir="x" label="할 일 목록 너비" get={() => width.size ?? 366} onSize={width.set} onDone={width.commit} onReset={width.reset} />
-          <Detail key={on.id} t={on} now={now} due={due} act={act} p={p} />
+          <Detail key={on.id} t={on} now={now} due={due} act={act} p={p} talks={talks} onTalks={showTalks} />
         </div>
       ) : p.list.syncing ? (
         <div className="loading-block">
@@ -228,7 +233,9 @@ function Row({ t, mark, now, due, on, onPick, act, p }: RowProps) {
   );
 }
 
-function Detail({ t, now, due, act, p }: { t: Todo; now: Date; due: string | null; act: Act; p: Props }) {
+type DetailProps = { t: Todo; now: Date; due: string | null; act: Act; p: Props; talks: boolean; onTalks: (on: boolean) => void };
+
+function Detail({ t, now, due, act, p, talks, onTalks }: DetailProps) {
   /** 바꾸는 중인 상태 (크롬으로 바꾸면 이십 초쯤 걸린다) */
   const [to, setTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -236,7 +243,18 @@ function Detail({ t, now, due, act, p }: { t: Todo; now: Date; due: string | nul
   const b = t.brief;
   const raw = t.raw;
   const from = SOURCE_NAME[t.source];
-  const state = p.list.lists.find((l) => l.id === t.list)?.state;
+  const pick = p.list.lists.find((l) => l.id === t.list);
+  const state = pick?.state;
+  const { shots, view } = useShots(t, raw, p.onFile);
+  const said = raw ? raw.comments.length : t.talks;
+  const side = talks && !!raw && said > 0;
+  /** 댓글 칸을 열고 닫으면 누른 단추가 없어진다. 키보드로 눌렀으면(detail 0) 그 자리를 잇는 단추로 옮긴다 */
+  const talkBtn = useRef<HTMLButtonElement>(null);
+  const shutBtn = useRef<HTMLButtonElement>(null);
+  const flip = (on: boolean, e: React.MouseEvent) => {
+    flushSync(() => onTalks(on));
+    if (!e.detail) (on ? shutBtn : talkBtn).current?.focus({ preventScroll: true });
+  };
   // GitHub 이슈는 열림 · 닫힘뿐이라 완료 체크가 그 일을 한다
   const options = state && state.kind !== "github" ? state.options : [];
   const roots = t.project && !p.roots.includes(t.project) ? [t.project, ...p.roots] : p.roots;
@@ -254,81 +272,90 @@ function Detail({ t, now, due, act, p }: { t: Todo; now: Date; due: string | nul
   };
   return (
     <section className="td-detail" aria-label={t.title}>
-      <div className="td-scroll">
-        <div className="td-top">
-          <h2>{t.title}</h2>
-          <div className="td-meta">
-            {(t.source !== "github" || t.rank > 0) && (
-              <span className="td-prio">
-                <Rank t={t} />
-                {rankWords(t)}
-              </span>
-            )}
-            {isReview(t) && <span>리뷰 부탁</span>}
-            {t.key && <span>{t.key}</span>}
-            {t.due && t.due !== due && (
-              <span>
-                {dayName(t.due)}까지 <Due due={t.due} now={now} />
-              </span>
-            )}
-            {options.length > 0 && (
-              <select className="set-select" aria-label="상태" value={to ?? t.state ?? ""} disabled={!!to} onChange={(e) => (setTo(e.target.value), void act("todo_state", { id: t.id, name: e.target.value }).finally(() => setTo(null)))}>
-                {!options.some((o) => o.name === t.state) && <option value={t.state ?? ""}>{t.state ?? "상태 없음"}</option>}
-                {options.map((o) => (
-                  <option key={o.name}>{o.name}</option>
-                ))}
-              </select>
-            )}
-            {to && <Loading text={`${from}에서 바꾸는 중…`} />}
-            <span className="td-links">
-              {t.talks > 0 && (
-                <span className="td-talks">
-                  <Message size={13} />
-                  댓글 {t.talks}
+      <div className={`td-mid${side ? " two" : ""}`}>
+        <div className="td-scroll">
+          <div className="td-top">
+            <h2>{t.title}</h2>
+            <div className="td-meta">
+              {(t.source !== "github" || t.rank > 0) && (
+                <span className="td-prio">
+                  <Rank t={t} />
+                  {rankWords(t)}
                 </span>
               )}
-              <button type="button" className="pill ghost" title={`${from}에서 열기`} onClick={() => void call("open_url", { url: t.url })}>
-                <OutLink size={13} />
-                {from}
-              </button>
-            </span>
+              {isReview(t) && <span>리뷰 부탁</span>}
+              {t.key && <span>{t.key}</span>}
+              {t.due && t.due !== due && (
+                <span>
+                  {dayName(t.due)}까지 <Due due={t.due} now={now} />
+                </span>
+              )}
+              {options.length > 0 && (
+                <select className="set-select" aria-label="상태" value={to ?? t.state ?? ""} disabled={!!to} onChange={(e) => (setTo(e.target.value), void act("todo_state", { id: t.id, name: e.target.value }).finally(() => setTo(null)))}>
+                  {!options.some((o) => o.name === t.state) && <option value={t.state ?? ""}>{t.state ?? "상태 없음"}</option>}
+                  {options.map((o) => (
+                    <option key={o.name}>{o.name}</option>
+                  ))}
+                </select>
+              )}
+              {to && <Loading text={`${from}에서 바꾸는 중…`} />}
+              <span className="td-links">
+                {said > 0 && !side && (
+                  <button ref={talkBtn} type="button" className="pill td-talks" aria-expanded={false} disabled={!raw} onClick={(e) => flip(true, e)}>
+                    <Message size={13} />
+                    댓글 {said}
+                  </button>
+                )}
+                <button type="button" className="pill ghost" title={`${from}에서 열기`} onClick={() => void call("open_url", { url: t.url })}>
+                  <OutLink size={13} />
+                  {from}
+                </button>
+              </span>
+            </div>
           </div>
+          {t.briefState === "making" && <Loading text={b ? "다시 정리하는 중…" : "AI가 정리하는 중…"} />}
+          {t.briefState === "failed" && <p className="td-bad">{t.briefProblem}</p>}
+          {b && (
+            <div className="td-brief">
+              <h3>AI 정리</h3>
+              {b.summary && <p className="td-sum">{b.summary}</p>}
+              {b.requirements.length > 0 && (
+                <ol className="td-needs">
+                  {b.requirements.map((n, i) => (
+                    <li key={i}>
+                      <span>{n.text}</span>
+                      <small>{FROM[n.from]}</small>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {b.questions.length > 0 && (
+                <div className="td-ask">
+                  <b>먼저 물어볼 것</b>
+                  {b.questions.map((q) => (
+                    <p key={q}>{q}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {t.rawState === "reading" && <Loading text={raw ? "바뀐 내용을 읽는 중…" : `${from}에서 읽는 중…`} />}
+          {t.rawState === "failed" && <p className="td-bad">{t.rawProblem}</p>}
+          {(t.rawState === "failed" || t.rawState === "none") && (
+            <button type="button" className="pill td-first" onClick={read}>
+              {t.rawState === "failed" ? "다시 읽기" : "내용 읽기"}
+            </button>
+          )}
+          {raw && (raw.body.trim() ? <Lines text={raw.body} shots={shots} /> : <p className="muted">본문이 비어 있어요</p>)}
+          {raw && raw.unseen.length > 0 && (
+            <p className="td-bad">
+              {from}에서 직접 봐야 하는 것: <Words text={raw.unseen.join(", ")} />
+            </p>
+          )}
         </div>
-        {t.briefState === "making" && <Loading text={b ? "다시 정리하는 중…" : "AI가 정리하는 중…"} />}
-        {t.briefState === "failed" && <p className="td-bad">{t.briefProblem}</p>}
-        {b && (
-          <div className="td-brief">
-            <h3>AI 정리</h3>
-            {b.summary && <p className="td-sum">{b.summary}</p>}
-            {b.requirements.length > 0 && (
-              <ol className="td-needs">
-                {b.requirements.map((n, i) => (
-                  <li key={i}>
-                    <span>{n.text}</span>
-                    <small>{FROM[n.from]}</small>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {b.questions.length > 0 && (
-              <div className="td-ask">
-                <b>먼저 물어볼 것</b>
-                {b.questions.map((q) => (
-                  <p key={q}>{q}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {t.rawState === "reading" && <Loading text={raw ? "바뀐 내용을 읽는 중…" : `${from}에서 읽는 중…`} />}
-        {t.rawState === "failed" && <p className="td-bad">{t.rawProblem}</p>}
-        {(t.rawState === "failed" || t.rawState === "none") && (
-          <button type="button" className="pill td-first" onClick={read}>
-            {t.rawState === "failed" ? "다시 읽기" : "내용 읽기"}
-          </button>
-        )}
-        {raw && <Original t={t} raw={raw} onFile={p.onFile} />}
+        {side && <Talks comments={raw.comments} me={pick?.who ?? ""} shots={shots} shut={shutBtn} onClose={(e) => flip(false, e)} />}
       </div>
+      {view}
       <div className="td-foot">
         {raw && (raw.body.trim() || raw.comments.length > 0) && t.briefState !== "making" && (
           <button type="button" className="pill ghost" onClick={brief}>
@@ -356,11 +383,13 @@ function Detail({ t, now, due, act, p }: { t: Todo; now: Date; due: string | nul
   );
 }
 
-/** 업무에 적힌 그대로: 본문과 댓글. 첨부는 있던 자리에 두고, 누르면 가운데에 크게 (shotView.tsx) */
-function Original({ t, raw, onFile }: { t: Todo; raw: Raw; onFile: Props["onFile"] }) {
-  const groups = useMemo(() => shotGroups(raw.files), [raw]);
+type Shots = (list: number[]) => React.ReactNode;
+
+/** 첨부는 본문 · 댓글의 있던 자리에 작게 두고, 누르면 가운데에 크게 (shotView.tsx) */
+function useShots(t: Todo, raw: Raw | null, onFile: Props["onFile"]) {
+  const groups = useMemo(() => shotGroups(raw?.files ?? []), [raw]);
   const [open, setOpen] = useState<number | null>(null);
-  const shots = (list: number[]) => {
+  const shots: Shots = (list) => {
     const here = list.map((no) => groups.findIndex((g) => g.no === no)).filter((i) => i >= 0);
     return (
       here.length > 0 && (
@@ -381,44 +410,94 @@ function Original({ t, raw, onFile }: { t: Todo; raw: Raw; onFile: Props["onFile
       )
     );
   };
-  return (
+  const view = open !== null && raw && groups[open] && (
+    <ShotView
+      id={t.id}
+      groups={groups}
+      from={open}
+      onTab={(name) => onFile(raw.files.find((f) => f.endsWith(`/${name}`))!)}
+      source={SOURCE_NAME[t.source]}
+      onSource={() => void call("open_url", { url: t.url })}
+      onClose={() => setOpen(null)}
+    />
+  );
+  return { shots, view };
+}
+
+/** 댓글 칸 (2026-12-24, 캔버스 「할 일 댓글 (12-24)」 시안 4 「유튜브 댓글처럼」): 답글은 들여 쓰고 선으로 잇고 접었다 편다 */
+type TalksProps = {
+  comments: Said[];
+  me: string;
+  shots: Shots;
+  shut: React.Ref<HTMLButtonElement>;
+  onClose: (e: React.MouseEvent) => void;
+};
+
+function Talks({ comments, me, shots, shut, onClose }: TalksProps) {
+  const colors = useMemo(() => faceColors(comments, me), [comments, me]);
+  const one = (c: Said, more?: React.ReactNode) => (
     <>
-      {raw.body.trim() ? <Lines text={raw.body} shots={shots} /> : <p className="muted">본문이 비어 있어요</p>}
-      {raw.comments.length > 0 && (
-        <div className="td-says">
-          <h3>
-            댓글 <span className="count">{raw.comments.length}</span>
-          </h3>
-          {raw.comments.map((c, i) => (
-            <div key={i} className="td-say">
-              <b>{c.who}</b>
-              <small>{c.at}</small>
-              <Lines text={c.text} shots={shots} />
-            </div>
-          ))}
-        </div>
-      )}
-      {raw.unseen.length > 0 && (
-        <p className="td-bad">
-          {SOURCE_NAME[t.source]}에서 직접 봐야 하는 것: <Words text={raw.unseen.join(", ")} />
+      <span className={`td-face c${colors.get(c.who)}`} aria-hidden="true">
+        {[...c.who][0]}
+      </span>
+      <div className="td-say">
+        <p className="td-who">
+          <b>{c.who}</b>
+          <time>{c.at}</time>
         </p>
-      )}
-      {open !== null && groups[open] && (
-        <ShotView
-          id={t.id}
-          groups={groups}
-          from={open}
-          onTab={(name) => onFile(raw.files.find((f) => f.endsWith(`/${name}`))!)}
-          source={SOURCE_NAME[t.source]}
-          onSource={() => void call("open_url", { url: t.url })}
-          onClose={() => setOpen(null)}
-        />
-      )}
+        <Lines text={c.text} shots={shots} me={me} />
+        {more}
+      </div>
     </>
+  );
+  return (
+    <aside className="td-side" aria-label="댓글">
+      <div className="td-side-head">
+        <h3>
+          댓글 <span className="count">{comments.length}</span>
+        </h3>
+        <button ref={shut} type="button" className="ib" title="댓글 닫기" aria-label="댓글 닫기" onClick={onClose}>
+          <Close size={14} />
+        </button>
+      </div>
+      <ol>
+        {threads(comments).map((list, i) => (
+          <Thread key={i} list={list} one={one} />
+        ))}
+      </ol>
+    </aside>
   );
 }
 
-function Lines({ text, shots }: { text: string; shots: (list: number[]) => React.ReactNode }) {
+function Thread({ list: [first, ...replies], one }: { list: Said[]; one: (c: Said, more?: React.ReactNode) => React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  if (!replies.length) return <li className="td-talk">{one(first)}</li>;
+  return (
+    <li>
+      <div className={`td-talk ${open ? "open" : "shut"}`}>
+        {one(
+          first,
+          <button type="button" className="td-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <ChevronDown size={14} />
+            답글 {replies.length}개
+          </button>,
+        )}
+      </div>
+      {open && (
+        <ol>
+          {replies.map((c, i) => (
+            <li key={i} className="td-talk">
+              {one(c)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+/** `me` = 댓글: @로 부른 사람을 진하게, 나를 부른 것은 색으로 */
+function Lines({ text, shots, me }: { text: string; shots: Shots; me?: string }) {
   const list = useMemo(() => blocks(text), [text]);
   return (
     <div className="td-raw">
@@ -449,13 +528,13 @@ function Lines({ text, shots }: { text: string; shots: (list: number[]) => React
             <p key={i} className={`li${b.mark === true ? " did" : ""}`} style={style}>
               {typeof b.mark === "string" ? <i>{b.mark}</i> : <i className={`box${b.mark ? " on" : ""}`}>{b.mark && <Check size={9} />}</i>}
               <span>
-                <Words text={b.text} />
+                <Words text={b.text} me={me} />
               </span>
             </p>
           );
         return (
           <p key={i} className={b.kind} style={style}>
-            <Words text={b.text} />
+            <Words text={b.text} me={me} />
           </p>
         );
       })}
@@ -464,16 +543,23 @@ function Lines({ text, shots }: { text: string; shots: (list: number[]) => React
 }
 
 /** 글 속의 주소는 누르면 브라우저로 */
-function Words({ text }: { text: string }) {
+function Words({ text, me }: { text: string; me?: string }) {
   return text.split(/(https?:\/\/[^\s<>"'」』)\],]+)/).map((s, i) =>
     i % 2 ? (
       <a key={i} href={s} onClick={(e) => (e.preventDefault(), void call("open_url", { url: s }).catch(() => {}))}>
         {s}
       </a>
-    ) : (
+    ) : me === undefined ? (
       s
+    ) : (
+      calls(s, me)
     ),
   );
+}
+
+function calls(text: string, me: string) {
+  const mine = me && `@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])|`;
+  return text.split(new RegExp(`(?<!\\S)(${mine}@[\\p{L}\\p{N}._-]+)`, "u")).map((s, i) => (i % 2 ? <b key={i} className={s === `@${me}` ? "td-me" : "td-call"}>{s}</b> : s));
 }
 
 function Shot({ id, name, alt }: { id: string; name: string; alt: string }) {

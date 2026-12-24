@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::notion::{self, Check, Pick, Source, Stop, Table, Tried};
-use crate::todo_brief::{self, Brief, Raw};
+use crate::todo_brief::{self, Brief, Raw, READ};
 use crate::{todo_github as github, todo_jira as jira};
 
 const DAY_MS: i64 = 86_400_000;
@@ -185,7 +185,15 @@ fn load() -> Store {
         Store::default()
     });
     s.tables.extend(s.table.take());
+    s.recs.values_mut().for_each(drop_ghost);
     s
+}
+
+/// 2026-12-24 전에는 댓글이 없는 노션 업무에서 댓글 입력칸의 내 얼굴 글자를 이름 · 날짜 없는 댓글 하나로 읽었다
+fn drop_ghost(r: &mut Rec) {
+    if let Some(raw) = r.raw.as_mut().filter(|raw| raw.read < READ && notion::talks(&r.todo.edited) == 0) {
+        raw.comments.retain(|c| !(c.who.is_empty() && c.at.is_empty()));
+    }
 }
 
 fn look<T>(f: impl FnOnce(&Store) -> T) -> T {
@@ -735,9 +743,10 @@ pub fn on_office(seats: &[Seat]) {
 
 // ───────────────────────── 원문과 정리 ─────────────────────────
 
-/// 원문을 새로 읽을 까닭이 있나 (안 읽었거나, 읽은 뒤 제목 · 댓글 수가 달라졌다)
+/// 원문을 새로 읽을 까닭이 있나 (안 읽었거나, 읽은 뒤 제목 · 댓글 수가 달라졌거나, 노션 댓글을 예전 방법으로 읽었다)
 fn stale(r: &Rec) -> bool {
-    r.raw.is_none() || r.todo.edited != r.raw_edited
+    let old = |raw: &Raw| raw.read < READ && !raw.comments.is_empty() && r.todo.id.starts_with("notion:");
+    r.raw.as_ref().is_none_or(old) || r.todo.edited != r.raw_edited
 }
 
 /// 미리 읽어 둘 일을 줄 세운다. 업무마다 크롬 탭을 열어야 해서 NEW와, 읽은 뒤 바뀐 것만. 나머지는 열어 볼 때
@@ -801,8 +810,9 @@ fn read_one(id: &str, force: bool) {
             r.raw_edited = rec.todo.edited.clone();
             r.raw_problem = got.as_ref().err().cloned();
             if let Ok(raw) = got {
-                // 원문이 달라졌으면 예전 정리는 틀린 말이 된다
-                if r.raw.as_ref().is_some_and(|old| (&old.body, &old.comments) != (&raw.body, &raw.comments)) {
+                // 원문이 달라졌으면 예전 정리는 틀린 말이 된다 (읽는 법만 바뀐 것은 달라진 것이 아니다)
+                let same = |old: &Raw| old.body == raw.body && (old.comments == raw.comments || (old.read < READ && rec.raw_edited == rec.todo.edited));
+                if r.raw.as_ref().is_some_and(|old| !same(old)) {
                     r.brief = None;
                 }
                 r.raw = Some(raw);
@@ -1232,6 +1242,26 @@ mod tests {
         assert!(!stale(&r));
         r.todo.edited = "2|문구".into();
         assert!(stale(&r));
+    }
+
+    /// 예전에는 얼굴 글자 · 답글 수가 댓글에 섞였다
+    #[test]
+    fn comments_read_the_old_way_are_read_again() {
+        let said = |who: &str| notion::Said { who: who.into(), text: "규\n".into(), ..Default::default() };
+        let rec = |id: &str, talks: u32, who: &str| {
+            let edited = format!("{talks}|문구");
+            Rec { todo: Todo { id: id.into(), edited: edited.clone(), ..Todo::default() }, raw: Some(Raw { comments: vec![said(who)], ..Raw::default() }), raw_edited: edited, ..Rec::default() }
+        };
+        let mut r = rec("notion:a", 1, "가람");
+        drop_ghost(&mut r);
+        assert!(stale(&r) && r.raw.as_ref().unwrap().comments.len() == 1);
+        r.raw.as_mut().unwrap().read = READ;
+        assert!(!stale(&r));
+        assert!(!stale(&rec("github:a/b#1", 1, "garam")));
+        // 댓글이 없는데 생긴 것은 지우기만 한다
+        let mut ghost = rec("notion:b", 0, "");
+        drop_ghost(&mut ghost);
+        assert!(!stale(&ghost) && ghost.raw.unwrap().comments.is_empty());
     }
 
     #[test]

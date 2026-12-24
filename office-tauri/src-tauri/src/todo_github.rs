@@ -139,7 +139,7 @@ pub fn page(id: &str, dir: &Path) -> Result<Material, String> {
     m.body = read(&main, "body");
     for c in talks.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         let text = read(&c, "comment");
-        m.comments.push(Said { who: c["user"].as_str().unwrap_or_default().into(), at: text::said_at(c["created_at"].as_str().unwrap_or_default()), text });
+        m.comments.push(Said { who: c["user"].as_str().unwrap_or_default().into(), at: text::said_at(c["created_at"].as_str().unwrap_or_default()), text, reply: false });
     }
     let got = text::download(&gets, dir);
     m.media = pics.into_iter().zip(from).zip(got).map(|((url, from), got)| text::picture(url, from, got)).collect();

@@ -435,28 +435,67 @@ async (op, arg) => {
         out.push(row("cant", kind, clean(a?.href || a?.src || text).slice(0, 300)));
       } else if (text && !/^(table_of_contents|breadcrumb)$/.test(kind)) out.push(...text.split("\n").flatMap((x, i) => long("body", pad + (i ? "" : mark) + x)));
     }
-    // 댓글: (얼굴 글자) · 쓴 사람 · 날짜 · 글이 줄로 나온다. 날짜 줄로 하나씩 나눈다
+    // 댓글: 칸 하나가 묶음(댓글과 그 답글들)이고, 날짜마다 댓글이 하나다. 글은 글 칸에서 가져온다.
+    // 그 밖의 글자는 대부분 우리 것이 아니다: 얼굴의 첫 글자 · 「1 답글 보기」의 1 · 「New」 · 「(편집됨)」 · 답글 입력칸의 내 얼굴
     const t = talk();
     if (t) {
-      const skip = /^(열기|회신|해결|리액션 추가|추가 작업|답글 보기|답글 숨기기|접기|open|reply|resolve|add reaction|more actions|view replies|hide replies|댓글 추가.*|add a comment.*)$/i;
+      const skip = /^(열기|회신|해결|리액션 추가|추가 작업|답글 보기|답글 숨기기|접기|new|open|reply|resolve|add reaction|more actions|view replies|hide replies|댓글 추가.*|add a comment.*)$/i;
       const when = /^(\d+월 \d+일|[A-Z][a-z]{2} \d+|오늘|어제|방금|\d+(초|분|시간|일|주|개월|년)( 전)?$|today|yesterday|just now|\d+ ?(s|m|h|d|w|mo|y)( ago)?$|\d{4}(년|\/|\.|-))/i;
-      const l = lines(t).filter((x) => !skip.test(x));
-      const at = l.map((x, i) => (when.test(x) && x.length < 34 && i > 0 ? i : -1)).filter((i) => i >= 0);
-      if (!at.length && l.length) out.push(row("said", "", ""), ...l.flatMap((x) => long("talk", x)));
-      at.forEach((i, k) => {
-        const who = l[i - 1];
-        let end = at[k + 1] === undefined ? l.length : at[k + 1] - 1;
-        // 다음 사람의 얼굴 글자
-        if (end < l.length && end > i + 1 && l[end - 1].length === 1 && l[end].startsWith(l[end - 1])) end--;
-        out.push(row("said", who, l[i]), ...l.slice(i + 1, end).flatMap((x) => long("talk", x)));
-      });
-      /** 몇 번째 댓글에 붙었나: 앞에 나온 날짜의 수 */
-      const nth = (e) => {
-        const w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
-        let k = -1;
-        while (w.nextNode() && w.currentNode.compareDocumentPosition(e) & 4) when.test(clean(w.currentNode.data)) && clean(w.currentNode.data).length < 34 && k++;
-        return Math.max(0, Math.min(k, at.length - 1));
+      const said = [];
+      let box = t;
+      while (box.children.length === 1) box = box.children[0];
+      for (const part of box.children) {
+        const from = said.length;
+        /** 글 칸 밖의 글자: 다음이 날짜면 쓴 사람, 아니면 앞 댓글의 것 (파일 이름 …) */
+        let odd = [];
+        let leaf = null;
+        const flush = () => (said.length > from && said[said.length - 1].text.push(...odd), (odd = []));
+        const w = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        while (w.nextNode()) {
+          const e = w.currentNode.parentElement;
+          const x = clean(w.currentNode.data);
+          // (페이지 전체가 contenteditable이라 그것으로는 입력칸을 못 가른다)
+          if (!x || e.closest(".notion-discussion-input")) continue;
+          const l = e.closest("[data-content-editable-leaf]");
+          if (l) {
+            if (l !== leaf) (flush(), (odd = lines(l)), flush());
+            leaf = l;
+            continue;
+          }
+          const b = e.closest("[role=button]");
+          const face = !b && x.length < 3 && e.closest("[aria-label]")?.getAttribute("aria-label").startsWith(x);
+          if (face || skip.test(x) || (b && (b.hasAttribute("aria-expanded") || !/\p{L}/u.test(x)))) continue;
+          if (when.test(x) && x.length < 34 && odd.length) {
+            const who = odd.pop();
+            flush();
+            said.push({ who, at: x, e, reply: said.length > from, text: [] });
+          } else if (!(/^\(.+\)$/.test(x) && said.length > from && !said[said.length - 1].text.length)) odd.push(x);
+        }
+        flush();
+      }
+      /** 「2일」은 내일이면 틀린 말이 된다: 날짜 위에 마우스를 올리면 나오는 시각으로. 안 나오면 세어서 */
+      const date = async ({ e, at }) => {
+        const say = (d) => `${d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`;
+        if (/^[A-Z][a-z]{2} \d/.test(at)) return say(new Date(/\d{4}/.test(at) ? at : `${at}, ${new Date().getFullYear()}`));
+        if (/^(\d+월|\d{4})/.test(at)) return at;
+        const tip = () => {
+          const m = [...document.querySelectorAll(".notion-overlay-container, [role=tooltip]")].map((o) => o.innerText).join(" ").match(/(\d{4})년 (\d+)월 (\d+)일|[A-Z][a-z]+ \d+, \d{4}/);
+          return m && (m[1] ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(m[0]));
+        };
+        const mouse = (...names) => names.forEach((n) => e.dispatchEvent(new MouseEvent(n, { bubbles: true, clientX: e.getBoundingClientRect().x + 3, clientY: e.getBoundingClientRect().y + 3 })));
+        if (!tip()) {
+          mouse("pointerover", "mouseover", "mousemove");
+          const d = await until(tip, 1500);
+          mouse("pointerout", "mouseout");
+          await until(() => !tip(), 1500);
+          if (d) return say(d);
+        }
+        const unit = { 시간: 1 / 24, h: 1 / 24, 일: 1, d: 1, 주: 7, w: 7, 개월: 30, mo: 30, 년: 365, y: 365 }[(at.match(/개월|시간|[일주년]|mo|[hdwy]/i) || [""])[0].toLowerCase()] || 0;
+        return say(new Date(Date.now() - (/어제|yesterday/i.test(at) ? 1 : (parseInt(at) || 0) * unit) * 864e5));
       };
+      for (const s of said) out.push(row("said", s.who, await date(s), s.reply ? 1 : 0), ...s.text.flatMap((x) => long("talk", x)));
+      /** 몇 번째 댓글에 붙었나 */
+      const nth = (e) => Math.max(0, said.filter((s) => s.e.compareDocumentPosition(e) & 4).length - 1);
       p.forEach((i, n) => t.contains(i) && out.push(row("img", n, "comment", `c${i.naturalWidth}x${i.naturalHeight}-${n}`, nth(i))));
       v.forEach((i, n) => t.contains(i) && out.push(row("film", n, "comment", `v${n}`, Math.round(i.duration || 0), nth(i))));
     }

@@ -1702,7 +1702,7 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 }
 .lg-ask textarea:focus { outline: none; border-color: var(--brand); }
 /* 할 일 (Todo.tsx, 2026-12-23 시안 1): 왼쪽 한 줄짜리 목록, 오른쪽 고른 업무 */
-.td { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
+.td { flex: 1; min-height: 0; display: flex; container: td / inline-size; }
 .td-list { flex: 0 1 auto; min-width: 180px; max-width: 60%; box-sizing: border-box; padding: 2px 8px 8px; overflow: auto; border-right: 1px solid var(--line); }
 .td-mark { flex: none; margin-right: 3px; color: var(--muted); }
 .td-mark.doing { color: var(--st-work); }
@@ -1746,7 +1746,8 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .td-meta .set-select { height: 28px; padding: 0 8px; font-size: 12px; }
 .td-meta .pill { color: var(--text-2); }
 .td-links { display: inline-flex; align-items: center; gap: inherit; margin-left: auto; white-space: nowrap; }
-.td-talks { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.td-meta .td-talks { border-color: var(--line-2); color: var(--text); }
+.td-talks:disabled { opacity: 0.55; cursor: default; }
 .td-first { align-self: flex-start; }
 .td-sum { color: var(--text-2); font-size: 13.5px; line-height: 1.6; }
 .td-scroll h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
@@ -1769,10 +1770,55 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .td-table { overflow: auto; }
 .td-table table { border-collapse: collapse; font-size: 12.5px; }
 .td-table td { padding: 5px 10px; border: 1px solid var(--line); vertical-align: top; }
-.td-says { display: flex; flex-direction: column; gap: 15px; padding-top: 18px; border-top: 1px solid var(--line); }
-.td-say > b { font-size: 12.5px; font-weight: 600; }
-.td-say > small { margin-left: 8px; color: var(--muted); font-size: 11.5px; }
-.td-say .td-raw { margin-top: 3px; font-size: 13px; gap: 4px; }
+/* 댓글 칸 (시안 4 「유튜브 댓글처럼」): 본문 오른쪽에, 댓글 단추를 누르면. 답글은 얼굴에서 내려온 선(--line-2)이 이어 준다 */
+.td-mid { flex: 1; min-height: 0; display: flex; container: tdmid / inline-size; }
+.td-mid.two .td-scroll { padding-right: 16px; }
+.td-side { flex: 0 0 320px; box-sizing: border-box; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 13px; }
+/* 머리(×)는 그대로 있고 댓글만 스크롤된다. 지나가는 글은 머리 밑에서 흐려진다 */
+.td-side-head { position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 22px 16px 2px; }
+.td-side-head::after { content: ""; position: absolute; left: 0; right: 10px; top: 100%; height: 10px; background: linear-gradient(var(--surface-2), transparent); pointer-events: none; }
+.td-side p { margin: 0; }
+.td-side h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: 12.5px; font-weight: 700; }
+.td-side .count { background: var(--line); }
+.td-side-head .ib { width: 28px; height: 28px; margin-right: -6px; border-radius: 50%; }
+.td-side ol { margin: 0; padding: 0; list-style: none; }
+.td-side > ol { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 20px; padding: 10px 16px 20px; overflow: auto; }
+.td-side > ol > li { flex: none; }
+.td-talk { position: relative; display: flex; align-items: flex-start; gap: 10px; }
+.td-face { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--c) 17%, var(--surface)); color: var(--c); font-size: 14px; font-weight: 700; line-height: 1; }
+.td-face.c-1 { background: var(--brand-soft); color: var(--brand-ink); }
+.td-face.c0 { --c: var(--team-0); }
+.td-face.c1 { --c: var(--team-1); }
+.td-face.c2 { --c: var(--team-2); }
+.td-face.c3 { --c: var(--team-3); }
+.td-face.c4 { --c: var(--team-4); }
+.td-face.c5 { --c: var(--team-5); }
+.td-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.td-who { display: flex; align-items: baseline; gap: 6px; line-height: 18px; }
+.td-who b { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.td-who time { flex: none; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.td-say .td-raw { font-size: 13px; line-height: 1.6; gap: 4px; word-break: keep-all; }
+.td-me { padding: 1px 4px; border-radius: 5px; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.td-call { font-weight: 600; }
+.td-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 28px; margin: 2px 0 0 -4px; padding: 0 12px 0 7px; border: 0; border-radius: 999px; background: transparent; color: var(--brand-ink); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.td-more:hover { background: var(--brand-soft); }
+.td-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* 선: 얼굴(32px) 가운데에서 내려와 답글마다 얼굴로 꺾여 들어간다. 접으면 「답글 N개」로 */
+.td-talk.open::before, .td-talk.shut::before, .td-side ol ol > .td-talk::before, .td-side ol ol > .td-talk:not(:last-child)::after { content: ""; position: absolute; box-sizing: border-box; border: 0 solid var(--line-2); border-left-width: 2px; }
+.td-talk.open::before { left: 15px; top: 37px; bottom: 0; }
+.td-talk.shut::before { left: 15px; top: 37px; bottom: 13px; width: 20px; border-bottom-width: 2px; border-bottom-left-radius: 11px; }
+.td-side ol ol { padding-left: 42px; }
+.td-side ol ol > .td-talk { gap: 8px; padding-top: 14px; }
+.td-side ol ol > .td-talk:first-child { padding-top: 6px; }
+.td-side ol ol > .td-talk::before { left: -27px; top: 0; width: 23px; height: 26px; border-bottom-width: 2px; border-bottom-left-radius: 11px; }
+.td-side ol ol > .td-talk:first-child::before { height: 18px; }
+.td-side ol ol > .td-talk:not(:last-child)::after { left: -27px; top: 0; bottom: 0; }
+.td-side ol ol .td-face { width: 22px; height: 22px; font-size: 9.7px; }
+/* 둘이 나란히 서기에 좁으면 댓글만 (×로 돌아간다) */
+@container tdmid (max-width: 580px) {
+  .td-side { flex: 1; min-width: 0; border-left: 0; }
+  .td-mid.two .td-scroll { display: none; }
+}
 .td-shots { display: flex; flex-wrap: wrap; gap: 8px; }
 .td-shot { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 112px; height: 74px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); cursor: pointer; }
 .td-shot:hover { border-color: var(--line-2); }
@@ -1804,11 +1850,11 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .td-go { justify-content: center; min-width: 72px; height: 32px; padding: 0 18px; background: var(--brand); border-color: var(--brand); color: #fff; font-size: 13px; }
 .td-go:hover { background: var(--brand); filter: brightness(1.08); }
 /* 칸이 좁으면 안쪽 여백을 줄인다 */
-@container (max-width: 640px) {
+@container td (max-width: 640px) {
   .td-scroll { padding: 18px 16px; }
   .td-foot { padding: 8px 12px; }
   .td-meta { gap: 6px; }
-  .td-meta .pill { padding: 0 2px; }
+  .td-meta .pill.ghost { padding: 0 2px; }
 }
 /* 설정 → 노션 (notion.tsx, 캔버스 「노션 설정 (12-23)」 시안 2): Claude ─ 크롬 ─ 노션 ─ 할 일. --node · --pad로 꼬리 자리도 맞춘다 */
 .nt { container: nt / inline-size; display: flex; flex-direction: column; gap: 14px; }

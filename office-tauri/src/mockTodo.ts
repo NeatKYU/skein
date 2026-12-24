@@ -68,7 +68,7 @@ const list: TodoList = {
             due: day(2),
             rank: 4,
             rankName: "High",
-            talks: 3,
+            talks: 5,
             isNew: true,
             briefState: q.get("brief") === "0" ? "none" : "ready",
             brief: q.get("brief") === "0" ? null : {
@@ -107,8 +107,10 @@ GET /reservations/{id}
 `,
               comments: [
                 { who: "가람", at: "12월 20일", text: "링크는 새 창 말고 앱 안에서 열리면 좋겠어요" },
-                { who: "나래", at: "12월 21일", text: "네, 앱 안에서 여는 걸로 할게요.\n작은 폰에서는 이렇게 보여요\n[첨부 4]" },
-                { who: "가람", at: "어제", text: "확인했어요" },
+                { who: "나래", at: "12월 21일", text: "네, 앱 안에서 여는 걸로 할게요.\n작은 폰에서는 이렇게 보여요\n[첨부 4]", reply: true },
+                { who: "가람", at: "12월 22일", text: "@나래 확인했어요", reply: true },
+                { who: "나래", at: "12월 22일", text: "@나 문구는 이걸로 할게요 https://example.com/copy" },
+                { who: "나", at: "12월 23일", text: "네", reply: true },
               ],
               files: ["/m/1.jpg", "/m/2.jpg", "/m/3-01.jpg", "/m/3-02.jpg", "/m/3-03.jpg", "/m/4.jpg"],
               unseen: ["https://www.loom.com/share/x"],
