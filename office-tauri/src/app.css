@@ -206,6 +206,7 @@ svg { flex: 0 0 auto; }
 .dock-menu > button svg { flex: none; }
 .dock-menu > button.on, .dock-menu > button.on:hover { background: var(--brand-soft); color: var(--brand-ink); font-weight: 650; }
 .dock-menu .td-new { margin-left: auto; }
+.dock-menu .td-new + .menu-key { margin-left: 0; }
 /* 미끄러지는 고르기 칸 (slide.tsx, 2026-12-16 「토스 슬라이드마냥」): 고른 칸 밑의 바탕 한 장이 미끄러진다. 고름 = 바탕 + 굵게, 마우스 올림 = 글자만 */
 .slide { position: relative; display: flex; gap: 0; padding: 3px; border-radius: 10px; background: var(--bg); }
 .slide button { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: color 0.15s; }

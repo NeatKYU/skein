@@ -497,6 +497,14 @@ export default function App() {
   }, []);
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
   const openTodo = () => addTab({ key: "todo", kind: "todo" });
+  /** 할 일 단축키: 깃 그래프처럼 보고 있으면 닫는다. 아직 아무것도 안 이었으면 잇는 곳으로 */
+  const toggleTodo = () => {
+    if (activeTab?.kind === "todo") return closeTab(activeTab.key);
+    // 켠 직후라 이었는지 아직 모르면(null) 연다 (안 이었으면 위의 effect가 닫는다)
+    if (todos?.on !== false) return openTodo();
+    showSettingsSection("todo");
+    openSettings();
+  };
   const openLedger = () => addTab({ key: "ledger", kind: "ledger" });
   const saveProjects = (ps: string[]) => {
     setProjects(ps);
@@ -865,6 +873,7 @@ export default function App() {
       quickOpen: () => openQuick(),
       findFiles: () => openSearch(),
       git: () => void toggleGit(),
+      todo: () => toggleTodo(),
       settings: () => openSettings(),
       agents: () => showView("agents"),
       files: () => showView("files"),
@@ -1197,7 +1206,7 @@ export default function App() {
   // 화면이 늘면 여기에 한 줄을 더한다. 여는 곳은 로고 하나 (12-24 「로고에만 하고 메뉴아이콘은 없애줘」): 새 업무 · 손댈 것이 있으면 로고 모서리에 점
   const todoNew = todos?.todos.filter((t) => t.isNew).length ?? 0;
   const places: Place[] = [
-    ...(todos?.on ? [{ kind: "todo" as const, name: "할 일", icon: <TodoIcon size={16} />, open: openTodo, news: todoNew ? `NEW ${todoNew}` : null }] : []),
+    ...(todos?.on ? [{ kind: "todo" as const, name: "할 일", icon: <TodoIcon size={16} />, open: openTodo, news: todoNew ? `NEW ${todoNew}` : null, key: "todo" as const }] : []),
     { kind: "git", name: "깃 그래프", icon: <GitIcon size={16} />, open: () => void (activeTab?.kind !== "git" && toggleGit()), key: "git" },
     ...(labLedger ? [{ kind: "ledger" as const, name: "일 장부", icon: <LedgerIcon size={16} />, open: openLedger, news: ledgerNeed ? String(ledgerNeed) : null }] : []),
     { kind: "settings", name: "설정", icon: <Gear size={16} />, open: openSettings, key: "settings" },
@@ -1724,7 +1733,7 @@ const menuArrows = (box: React.RefObject<HTMLDivElement | null>) => (e: React.Ke
   items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
 };
 
-/** 로고 메뉴의 한 줄: 가운데에 여는 화면. `news` = 새로 볼 것 (오른쪽에 진하게, 없으면 단축키) */
+/** 로고 메뉴의 한 줄: 가운데에 여는 화면. `news` = 새로 볼 것 (단축키 앞에 진하게) */
 type Place = { kind: "todo" | "git" | "ledger" | "settings"; name: string; icon: React.ReactNode; open: () => void; news?: string | null; key?: ShortcutId };
 
 /** 로고를 누르면 펴지는 메뉴. 지금 열린 화면은 브랜드 색. `onUnfold` = 도크를 접었을 때만 있는 맨 윗줄 */
@@ -1748,7 +1757,8 @@ function DockMenu({ at, places, now, onUnfold, onClose }: { at: DOMRect; places:
           {p.kind === "settings" && <hr />}
           <button type="button" role="menuitem" className={p.kind === now ? "on" : ""} onClick={() => (onClose(), p.open())}>
             {p.icon} {p.name}
-            {p.news ? <b className="td-new">{p.news}</b> : p.key && <span className="menu-key">{hint(p.key).trim().slice(1, -1)}</span>}
+            {p.news && <b className="td-new">{p.news}</b>}
+            {p.key && <span className="menu-key">{hint(p.key).trim().slice(1, -1)}</span>}
           </button>
         </Fragment>
       ))}

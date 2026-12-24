@@ -10,6 +10,7 @@ export type ShortcutId =
   | "quickOpen"
   | "findFiles"
   | "git"
+  | "todo"
   | "agents"
   | "files"
   | "side"
@@ -37,6 +38,8 @@ export const SHORTCUTS: Shortcut[] = [
   // 2026-12-15 「vscode에서 검색어로 전체파일 검색하는 기능 … cmd+shift+f 로」
   { id: "findFiles", title: "파일 내용 찾기", def: "Shift+Meta+KeyF", app: true },
   { id: "git", title: "깃 그래프", def: "Ctrl+Shift+KeyG", app: true },
+  // 2026-12-24 「할일도 단축키좀 만들어줘」: 깃 그래프와 짝. 처음엔 ⌃⇧T였다가 같은 날 「todo의 t 말고 work의 w」
+  { id: "todo", title: "할 일", def: "Ctrl+Shift+KeyW", app: true },
   { id: "agents", title: "에이전트 목록", def: "Shift+Meta+KeyA", app: true },
   { id: "files", title: "파일 목록", def: "Shift+Meta+KeyE", app: true },
   { id: "side", title: "옆 패널 접기 · 펴기", def: "Meta+KeyB", app: true },

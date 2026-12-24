@@ -350,6 +350,8 @@ export default function SettingsView(props: Props) {
   const [sel, setSel] = useState<SectionId>(() => wanted ?? "look");
   /** 단축키 줄 하나에 잠깐 붙는 말 (옮겨 온 키, 쓸 수 없는 키) */
   const [keyNote, setKeyNote] = useState<{ id: ShortcutId; text: string } | null>(null);
+  /** 처음 키와 다른 단축키 수 (직접 정한 키가 처음 키와 같아졌으면 세지 않는다) */
+  const keysChanged = SHORTCUTS.filter((sc) => keyOf(sc.id) !== sc.def).length;
   useEffect(() => {
     wanted = null;
     const go = (e: Event) => {
@@ -830,13 +832,13 @@ export default function SettingsView(props: Props) {
         {
           key: "k:reset",
           title: "모든 단축키",
-          desc: Object.keys(s.keys).length ? `바꾼 것 ${Object.keys(s.keys).length}개` : "처음 그대로예요",
+          desc: keysChanged ? `바꾼 것 ${keysChanged}개` : "처음 그대로예요",
           words: "초기화 되돌리기",
           node: (
             <button
               type="button"
               className="set-btn"
-              disabled={!Object.keys(s.keys).length}
+              disabled={!keysChanged}
               onClick={() => {
                 resetAllKeys();
                 setKeyNote(null);
