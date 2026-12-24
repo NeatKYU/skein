@@ -611,7 +611,7 @@ export default function SettingsView(props: Props) {
     {
       id: "github",
       name: "GitHub",
-      note: "프로젝트 추가 → GitHub에서 가져오기가 이 계정의 저장소를 보여 줘요. 로그인은 GitHub CLI(gh)가 키체인에 맡아요",
+      note: "프로젝트 추가 → GitHub에서 가져오기가 이 계정의 저장소를 보여 줘요",
       items: [
         ...(!ghs
           ? [{ key: "gh-wait", title: "GitHub 연결", desc: "읽는 중…" }]
@@ -656,7 +656,7 @@ export default function SettingsView(props: Props) {
                   key: "gh-login",
                   title: ghs.accounts.length ? "다른 계정 추가" : "GitHub로 로그인",
                   words: "github 깃허브 계정 연결 연동 로그인 추가",
-                  desc: ghNote ?? (ghs.problem || "브라우저에서 일회용 코드를 넣고 승인하면 연결돼요. Skein은 토큰을 갖지 않아요 (gh가 키체인에 둔다)"),
+                  desc: ghNote ?? (ghs.problem || "브라우저에서 코드를 넣고 승인하면 연결돼요"),
                   node: (
                     <button type="button" className="set-btn" disabled={ghLogin} onClick={() => (setGhNote(null), setGhLogin(true))}>
                       <GithubMark size={13} /> 로그인…
