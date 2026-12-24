@@ -251,6 +251,10 @@ function Detail({ t, now, due, act, p, talks, onTalks }: DetailProps) {
   /** 댓글 칸을 열고 닫으면 누른 단추가 없어진다. 키보드로 눌렀으면(detail 0) 그 자리를 잇는 단추로 옮긴다 */
   const talkBtn = useRef<HTMLButtonElement>(null);
   const shutBtn = useRef<HTMLButtonElement>(null);
+  /** 댓글 칸 너비. 본문이 260px 아래로는 안 줄어들 만큼만 */
+  const mid = useRef<HTMLDivElement>(null);
+  const talkBox = useRef<HTMLElement>(null);
+  const talkW = useStoredSize("ggl.todoTalks", 320, 240, () => Math.min(720, (mid.current?.clientWidth ?? 980) - 260));
   const flip = (on: boolean, e: React.MouseEvent) => {
     flushSync(() => onTalks(on));
     if (!e.detail) (on ? shutBtn : talkBtn).current?.focus({ preventScroll: true });
@@ -272,7 +276,7 @@ function Detail({ t, now, due, act, p, talks, onTalks }: DetailProps) {
   };
   return (
     <section className="td-detail" aria-label={t.title}>
-      <div className={`td-mid${side ? " two" : ""}`}>
+      <div ref={mid} className={`td-mid${side ? " two" : ""}`}>
         <div className="td-scroll">
           <div className="td-top">
             <h2>{t.title}</h2>
@@ -353,7 +357,12 @@ function Detail({ t, now, due, act, p, talks, onTalks }: DetailProps) {
             </p>
           )}
         </div>
-        {side && <Talks comments={raw.comments} me={pick?.who ?? ""} shots={shots} shut={shutBtn} onClose={(e) => flip(false, e)} />}
+        {side && (
+          <>
+            <Splitter dir="x" reverse label="댓글 칸 너비" get={() => talkBox.current?.offsetWidth ?? 320} onSize={talkW.set} onDone={talkW.commit} onReset={talkW.reset} />
+            <Talks box={talkBox} width={talkW.size ?? 320} comments={raw.comments} me={pick?.who ?? ""} shots={shots} shut={shutBtn} onClose={(e) => flip(false, e)} />
+          </>
+        )}
       </div>
       {view}
       <div className="td-foot">
@@ -437,6 +446,8 @@ function useShots(t: Todo, raw: Raw | null, onFile: Props["onFile"]) {
 
 /** 댓글 칸 (2026-12-24, 캔버스 「할 일 댓글 (12-24)」 시안 4 「유튜브 댓글처럼」): 답글은 들여 쓰고 선으로 잇고 접었다 편다 */
 type TalksProps = {
+  box: React.Ref<HTMLElement>;
+  width: number;
   comments: Said[];
   me: string;
   shots: Shots;
@@ -444,7 +455,7 @@ type TalksProps = {
   onClose: (e: React.MouseEvent) => void;
 };
 
-function Talks({ comments, me, shots, shut, onClose }: TalksProps) {
+function Talks({ box, width, comments, me, shots, shut, onClose }: TalksProps) {
   const colors = useMemo(() => faceColors(comments, me), [comments, me]);
   const one = (c: Said, more?: React.ReactNode) => (
     <>
@@ -462,7 +473,7 @@ function Talks({ comments, me, shots, shut, onClose }: TalksProps) {
     </>
   );
   return (
-    <aside className="td-side" aria-label="댓글">
+    <aside ref={box} className="td-side" aria-label="댓글" style={{ width }}>
       <div className="td-side-head">
         <h3>
           댓글 <span className="count">{comments.length}</span>
