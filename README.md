@@ -107,7 +107,8 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 ### 맡은 일이 목록으로, 목록에서 바로 에이전트에게
 
 노션 · GitHub · Jira에서 나에게 맡겨진 업무가 할 일 한 목록에 모여요. 마감과 우선순위 순서로 서고, 새로 맡은 일에는 `NEW`가 붙어요.
-업무를 누르면 본문 · 댓글 · 스크린샷 · 동영상 장면이 원문 그대로 보이고, 원하면 AI가 요구사항과 먼저 물어볼 것으로 정리해요.
+`⌃⇧W`로 어디서나 열어요. 업무를 누르면 본문 · 스크린샷 · 동영상 장면이 원문 그대로 보이고, 원하면 AI가 요구사항과 먼저 물어볼 것으로 정리해요.
+댓글은 본문 옆 칸에 펼쳐요. 노션 댓글의 답글은 선으로 이어져서 누가 누구에게 한 말인지 바로 보여요.
 
 - **실행**을 누르면 그 저장소에 새 Claude가 뜨고 업무가 입력칸에 붙어요. 보내는 건 내가 해요.
 - 맡긴 일을 시작하고 개발계에 올리면 **상태도 따라 바뀌어요**. 완료는 내가 체크할 때만 바뀌어요.
@@ -116,7 +117,7 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/skein/todo-dark.webp">
-  <img src="assets/skein/todo-light.webp" alt="할 일 화면: 왼쪽은 노션 · GitHub · Jira에서 모은 업무 목록, 오른쪽은 고른 업무의 AI 정리와 원문 · 스크린샷, 아래는 저장소와 실행 단추">
+  <img src="assets/skein/todo-light.webp" alt="할 일 화면: 왼쪽은 노션 · GitHub · Jira에서 모은 업무 목록, 가운데는 고른 업무의 AI 정리와 원문 · 스크린샷, 오른쪽은 답글이 선으로 이어진 댓글, 아래는 저장소와 실행 단추">
 </picture>
 
 ### 빈 화면은 대시보드
@@ -206,7 +207,7 @@ sh scripts/install-app.sh --release --open
 에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 다시 깔아도 기억해요.
 
 **업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
-판은 `skein-v0.10.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+판은 `skein-v0.11.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 <details>
 <summary><b>지우기</b></summary>
