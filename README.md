@@ -2,18 +2,18 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="office-tauri/src/assets/logo-dark-128.png">
-  <img src="office-tauri/src/assets/logo-128.png" width="88" alt="">
+  <img src="office-tauri/src/assets/logo-128.png" width="80" align="middle" alt="">
 </picture>
-<br>
+&nbsp;&nbsp;
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="office-tauri/src/assets/wordmark-dark.svg">
-  <img src="office-tauri/src/assets/wordmark.svg" height="56" alt="Skein">
+  <img src="office-tauri/src/assets/wordmark.svg" height="56" align="middle" alt="Skein">
 </picture>
 
 ## 에이전트 열 명을 부려도, 창은 하나
 
 Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마다 띄우고,<br>
-누가 일하고 누가 나를 기다리는지 한눈에 보고, 대화로 바로 시키는 macOS 앱.<br>
+누가 일하고 누가 나를 기다리는지 한눈에 보고, 맡은 업무를 대화로 바로 시키는 macOS 앱.<br>
 **앱을 꺼도, 뒤에서 도는 키퍼를 `kill -9`로 죽여도 에이전트는 하던 일을 계속해요.**
 
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#설치) [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app) [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org) [![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev) [![폰 앱 Flutter](https://img.shields.io/badge/%ED%8F%B0%20%EC%95%B1-Flutter-02569B?logo=flutter&logoColor=white)](#폰-앱-설치)
@@ -101,7 +101,22 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/skein/ask-dark.webp">
-  <img src="assets/skein/ask-light.webp" alt="채팅 보기에서 허락을 기다리는 에이전트: 입력칸 위 빨간 카드에 Bash · npm run build와 허락 · 이 폴더는 늘 허락 · 거절하고 말하기 단추">
+  <img src="assets/skein/ask-light.webp" alt="채팅 보기에서 허락을 기다리는 에이전트: 입력칸 위 빨간 카드에 실행할 명령과 허락 · 이 폴더는 늘 허락 · 거절하고 말하기 단추">
+</picture>
+
+### 맡은 일이 목록으로, 목록에서 바로 에이전트에게
+
+노션 · GitHub · Jira에서 나에게 맡겨진 업무가 할 일 한 목록에 모여요. 마감과 우선순위 순서로 서고, 새로 맡은 일에는 `NEW`가 붙어요.
+업무를 누르면 본문 · 댓글 · 스크린샷 · 동영상 장면이 원문 그대로 보이고, 원하면 AI가 요구사항과 먼저 물어볼 것으로 정리해요.
+
+- **실행**을 누르면 그 저장소에 새 Claude가 뜨고 업무가 입력칸에 붙어요. 보내는 건 내가 해요.
+- 맡긴 일을 시작하고 개발계에 올리면 **상태도 따라 바뀌어요**. 완료는 내가 체크할 때만 바뀌어요.
+- `설정 → 할 일`에서 이어요. **노션**은 로그인된 크롬으로 읽어서 게스트 계정으로도 되고, 표나 칸반의 링크만 붙여 넣으면 돼요
+  (Claude Code와 크롬 확장 Claude in Chrome이 있어야 해요). **GitHub**는 맡겨진 이슈와 리뷰를 부탁받은 PR, **Jira**는 API 토큰으로 이어요 (토큰은 맥 키체인에만 둬요).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/skein/todo-dark.webp">
+  <img src="assets/skein/todo-light.webp" alt="할 일 화면: 왼쪽은 노션 · GitHub · Jira에서 모은 업무 목록, 오른쪽은 고른 업무의 AI 정리와 원문 · 스크린샷, 아래는 저장소와 실행 단추">
 </picture>
 
 ### 빈 화면은 대시보드
@@ -169,8 +184,6 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 - **에이전트 24종**: Claude Code, Codex, Copilot, Gemini, Cursor, OpenCode, Amp, Droid, Grok, Qwen, Kimi, Kilo, Cline, Devin, Kiro, Antigravity,
   Hermes, Qoder, Letta, Pi, OMP, MastraCode, Maki, Muse. 목록에 없으면 명령을 적어 직접 더해요.
 - **GitHub에서 바로**: 「프로젝트 추가」에서 내 저장소를 골라 받아요. 로그인은 `gh`가 키체인에 맡고 Skein은 토큰을 갖지 않아요.
-- **노션 · GitHub · Jira 업무를 할 일로**: 설정 › 할 일에서 이으면 나에게 맡겨진 업무가 한 목록에 모여요. 노션은 표나 칸반의 링크를 붙여 넣으면 돼요. 누르면 본문 · 댓글 · 스크린샷 · 동영상
-  장면을 원문 그대로 보여 주고, 원하면 AI가 요구사항으로 정리해요. 실행을 누르면 그 저장소의 새 에이전트 입력칸에 붙여 줘요. 상태도 따라 바뀌고, 완료는 내가 체크할 때만 바뀌어요.
 - **혼잣말**: 에이전트가 가끔 목록에서 혼잣말을 해요. 한 시간 반 넘게 부려 먹으면 「그만 좀 일시켜라…」라고 투덜대요.
 - **일 장부** <sup>실험실</sup>: 에이전트로 한 일이 로컬 · 개발계 · 운영 가운데 어디까지 나갔는지 기능마다 고리로 보여 줘요.
   앱 · 서버 · 웹에 걸친 일이 어긋나면 맨 위에 알려요.
@@ -193,7 +206,7 @@ sh scripts/install-app.sh --release --open
 에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 다시 깔아도 기억해요.
 
 **업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
-판은 `skein-v1.2.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+판은 `skein-v0.10.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 <details>
 <summary><b>지우기</b></summary>
@@ -227,7 +240,7 @@ flutter run --release
 2. 목록에서 에이전트를 누르면 가운데에서 바로 말을 걸어요. 파일을 대화창에 끌어다 놓으면 대화에 붙어요.
 3. 빨간 점이 뜨면 나를 기다리는 거예요. `⇧⌘U`로 차례로 돌며 답해요.
 4. 다 쓴 에이전트는 줄 끝 `…`에서 종료해요.
-5. `설정 → 실험실`에서 채팅 보기를, `설정 → 폰 연결`에서 폰을 켜요.
+5. 왼쪽 위 **Skein 로고**를 누르면 할 일 · 깃 그래프 · 설정이 나와요. `설정 → 할 일`에서 업무를 잇고, `설정 → 실험실`에서 채팅 보기를, `설정 → 폰 연결`에서 폰을 켜요.
 
 ## 단축키
 

@@ -160,7 +160,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   README 화면(`assets/skein/*.webp`, 밝게·어둡게 한 쌍씩 `<picture>`로): 이 가짜 데이터 미리보기를 헤드리스 Chrome(CDP `Page.captureScreenshot`,
-  1440×900 @2x, WebP 88, 배율을 먼저 맞춘 뒤 주소를 연다: 대화창 xterm이 배율이 바뀌면 글자가 커진다)으로 찍었다. 대표 화면 `?pick=w1:p1&chat=1&theme=light|dark`, 채팅 허락 카드 `?pick=w3:pP&chat=1`, 시작 화면 (주소 값 없이, 탭 없음), 옵시디언 노트 `?root=/r&edit=notes/옵시디언.md&md=split`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`.
+  1440×900 @2x, WebP 88, 배율을 먼저 맞춘 뒤 주소를 연다: 대화창 xterm이 배율이 바뀌면 글자가 커진다)으로 찍었다. 대표 화면 `?pick=w1:p1&chat=1&theme=light|dark`, 채팅 허락 카드 `?pick=w3:pP&chat=1`, 할 일 `?todo=1&src=all`(「예약 후 이용 안내 문구 다듬기」를 누른 뒤), 시작 화면 (주소 값 없이, 탭 없음, `Date`를 저녁으로 옮겨야 시간마다 막대가 찬다), 옵시디언 노트 `?root=/r&edit=notes/옵시디언.md&md=split`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`.
   상태 링이 빛나는 장면은 `motion=always`로 열고 `document.getAnimations()`를 모두 멈춰 `currentTime = 800`에 둔 뒤 찍는다 (맥박이 가장 밝을 때).
   폰 화면(`phone-*.webp`, 폰 앱은 처음에 어두운 테마라 어둡게 한 장씩)은 시뮬레이터에서 가짜 맥 답으로 찍은 1206×2622 PNG를 603px 폭 WebP로 줄였다
   (2026-12-21 새 모양으로 다시 찍음: 목록 · 대화 · 허락 칸, 찍는 도구는 저장소에 넣지 않았다). 2026-12-17 README를 홍보 글로 다시 쓰며 편집기 화면(`editor-*.webp`)은 노트 화면으로 바꿨다.
