@@ -27,7 +27,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><h3>11MB</h3><sub>설치 크기<br>Orca의 50분의 1도 안 돼요</sub></td>
+    <td align="center" width="25%"><h3>12MB</h3><sub>설치 크기<br>Orca의 50분의 1도 안 돼요</sub></td>
     <td align="center" width="25%"><h3>146MB</h3><sub>메모리<br>Orca의 6분의 1</sub></td>
     <td align="center" width="25%"><h3>0.13%</h3><sub>가만히 둔 CPU<br>Orca보다 24배 적게</sub></td>
     <td align="center" width="25%"><h3>kill -9</h3><sub>앱도 키퍼도 죽여 봐요<br>에이전트는 살아 있어요</sub></td>
@@ -75,7 +75,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
   셸과 그 안의 명령은 셋 다 뺐어요. CPU는 60초 동안 쓴 CPU 시간을 60초로 나눈 값이에요.
 - 터미널 4개는 Skein 셸 자리 4개, `orca terminal create` 4번, herdr 칸 4개예요.
 - 살아남기: 터미널에서 `sleep`을 돌려 두고 앱을 `kill -9`로 끈 뒤, 뒤에서 터미널을 쥔 프로세스(Skein 키퍼, Orca `orca-terminal-host`, herdr 서버)도 `kill -9`로 껐어요.
-- 표는 그때 판으로 잰 값이에요. 그 뒤 채팅 보기 · 시작 화면 · 폰 대화 보기가 들어가 지금 깐 앱은 11MB예요.
+- 표는 그때 판으로 잰 값이에요. 그 뒤 채팅 보기 · 시작 화면 · 폰 대화 보기 · 할 일이 들어가 지금 깐 앱은 12MB예요.
   재는 스크립트: [`office-tauri/scripts/measure-app.py`](office-tauri/scripts/measure-app.py)
 
 </details>
