@@ -1,6 +1,6 @@
 // 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 대화창 · 깃 그래프),
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
@@ -33,6 +33,7 @@ import type { AskTo } from "./Ledger";
 import {
   Bot,
   Branch,
+  ChevronDown,
   Chip,
   Close,
   CloseAll,
@@ -236,6 +237,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
+  /** 로고를 누르면 펴는 메뉴 (깃 그래프 · 일 장부 · 설정)의 자리 */
+  const [dockMenu, setDockMenu] = useState<DOMRect | null>(null);
   /** 탭 오른쪽 클릭 메뉴를 연 탭과 누른 자리 */
   const [tabMenu, setTabMenu] = useState<{ key: string; at: DOMRect } | null>(null);
   /** 고정한 탭 (탭 메뉴 「탭 고정」, 2026-12-17): 탭 줄 맨 앞에 모이고 여러 탭 닫기(다른 · 왼쪽 · 오른쪽 · 전부)에서 빠진다.
@@ -1135,34 +1138,40 @@ export default function App() {
       <Plus size={19} />
     </ActButton>
   );
-  const gitBtn = (
-    <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
-      <GitIcon size={18} />
-    </ActButton>
-  );
-  const ledgerBtn = labLedger && (
-    <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
-      <LedgerIcon size={18} />
-      {ledgerNeed > 0 && <i className="act-dot" />}
-    </ActButton>
-  );
-  const settingsBtn = (
-    <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
-      <Gear size={18} />
-    </ActButton>
-  );
+  // 가운데에 여는 화면은 모두 메뉴 하나에 (2026-12-23 「메뉴가 많아져서 개편」 → 캔버스 「왼쪽 메뉴 (12-23)」 시안 3 + 「메뉴 아이콘을 하나 추가해줘 접는 아이콘 왼편에」).
+  // 화면이 늘면 여기에 한 줄을 더한다. 여는 곳은 로고 하나 (12-24 「로고에만 하고 메뉴아이콘은 없애줘」): 손댈 것이 있으면 로고 모서리에 점
+  const places: Place[] = [
+    { kind: "git", name: "깃 그래프", icon: <GitIcon size={16} />, open: () => void (activeTab?.kind !== "git" && toggleGit()), key: "git" },
+    ...(labLedger ? [{ kind: "ledger" as const, name: "일 장부", icon: <LedgerIcon size={16} />, open: openLedger, news: ledgerNeed ? String(ledgerNeed) : null }] : []),
+    { kind: "settings", name: "설정", icon: <Gear size={16} />, open: openSettings, key: "settings" },
+  ];
+  const menuDot = places.some((p) => p.news) && <i className="act-dot" />;
+  const toggleMenu = (where: (r: DOMRect) => DOMRect) => (e: React.MouseEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setDockMenu((m) => (m ? null : where(r)));
+  };
   const dockTop = (
     <div className="dock-top">
       {/* 첫 줄 = Skein 로고 · 접기, 둘째 줄 = 보기 탭 (2026-12-16 「아이콘 사라졌는데? 내 skein 아이콘도 나오게」: 한 줄에 다 넣으면 좁은 패널에서 로고 · 아이콘을 빼야 했다) */}
       <div className="dock-brand">
-        {logo}
-        {/* Skein 글자 로고 (설정 화면 맨 위와 같은 그림, 「위쪽에 skein 아이콘과 글자까지」) */}
-        <img className="dock-word" src={theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />
+        <button
+          type="button"
+          className="dock-home"
+          data-dock-menu=""
+          title="메뉴"
+          aria-label="Skein 메뉴"
+          aria-expanded={!!dockMenu}
+          onClick={toggleMenu((r) => new DOMRect(r.left, r.top, 0, r.height))}
+        >
+          <span className="dock-mark">
+            {logo}
+            {menuDot}
+          </span>
+          {/* Skein 글자 로고 (설정 화면 맨 위와 같은 그림, 「위쪽에 skein 아이콘과 글자까지」) */}
+          <img className="dock-word" src={theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="" />
+          <ChevronDown size={14} />
+        </button>
         <span className="grow" />
-        {/* 깃 그래프 · (일 장부) · 설정은 접기 단추 옆 (2026-12-17 시안 B 「b로 해줘」: 단추 두 개뿐인 아래 줄을 없애고 목록을 한 줄 더 길게) */}
-        {gitBtn}
-        {ledgerBtn}
-        {settingsBtn}
         {fold}
       </div>
       <div className="dock-tabrow">
@@ -1195,17 +1204,16 @@ export default function App() {
   // 접은 도크의 동그라미: 처음엔 한 줄, 창 높이에 다 안 들어가면 두 줄 (2026-12-16 「엄청 많아지면 두 줄로, 처음부터 두 줄로 나오지 말고」).
   // 한 칸 = 동그라미 + 그 0.3배 사이 · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
   // 2026-12-16 다시 「접으면 메뉴도 한 줄, 가로 길이를 줄이고, 에이전트가 너무 많아지면 두 줄로 유동적으로」:
-  // 처음엔 동그라미 · 메뉴 모두 한 줄(도크 60px). 동그라미를 26px부터 18px까지 줄여 보고 그래도 넘치면 둘 다 두 줄(도크 80px, 24 또는 20px)
+  // 처음엔 동그라미 한 줄(도크 60px). 26px부터 18px까지 줄여 보고 그래도 넘치면 두 줄(도크 80px, 24 또는 20px)
   const dotCount = agents.length + office.shells.length;
   const dotGroups = new Set([...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]).size;
-  const menuCount = labLedger ? 3 : 2;
-  // 로고(펴기) · + · 여백 · 상태 줄(약 170px) + 아래 메뉴 (한 줄이면 한 칸 36px씩, 두 줄이면 그 반)
-  const dotRoom = (cols: number) => winH - 170 - Math.ceil(menuCount / cols) * 36;
+  // 로고 · + · 여백 · 상태 줄(약 170px)
+  const dotRoom = winH - 170;
   const dotsHigh = (size: number, cols: number) => Math.ceil(dotCount / cols) * (size + Math.round(size * 0.3)) + Math.max(0, dotGroups - 1) * 15;
   let dotSize = 26;
-  while (dotSize > 18 && dotsHigh(dotSize, 1) > dotRoom(1)) dotSize -= 2;
-  const dotsTwo = dotsHigh(dotSize, 1) > dotRoom(1);
-  if (dotsTwo) dotSize = dotsHigh(24, 2) <= dotRoom(2) ? 24 : 20;
+  while (dotSize > 18 && dotsHigh(dotSize, 1) > dotRoom) dotSize -= 2;
+  const dotsTwo = dotsHigh(dotSize, 1) > dotRoom;
+  if (dotsTwo) dotSize = dotsHigh(24, 2) <= dotRoom ? 24 : 20;
 
   /** 옆 패널 에이전트 목록과 접은 도크의 동그라미가 같이 받는 것 */
   const panelProps: React.ComponentProps<typeof AgentsPanel> = {
@@ -1236,8 +1244,8 @@ export default function App() {
       style={{ gridTemplateColumns: `${view ? (side.size ?? 300) + 12 : dotsTwo ? 92 : 72}px minmax(0, 1fr)` }}
     >
       {/* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
-          펼치면 로고 · 글자 로고 · 깃 · (일 장부) · 설정 · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록 (아래 아이콘 줄은 2026-12-17에 로고 줄로 올렸다),
-          접으면 60px에 로고(펴기) · + · 동그라미 · 아이콘 한 줄 (많아지면 80px에 두 줄) */}
+          펼치면 로고(누르면 메뉴) · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록,
+          접으면 60px에 로고(메뉴) · + · 동그라미 (동그라미가 많아지면 80px에 두 줄) */}
       {view ? (
         <nav className="dock wide" aria-label="에이전트와 화면 고르기">
           {dockTop}
@@ -1295,18 +1303,22 @@ export default function App() {
         </nav>
       ) : (
         <nav className={`dock narrow${dotsTwo ? " two" : ""}`} aria-label="에이전트와 화면 고르기">
-          {/* 로고 = 펴기 (2026-12-16 제안 1 「1번으로」, 누르면 펼친다. 마우스를 올리면 사이드바 아이콘이 덮던 것은 「호버하면 아이콘 나오는데 안 나오게」로 뺐다).
+          {/* 로고 = 펼친 도크와 같은 메뉴, 맨 윗줄이 「옆 패널 펴기」 (12-24에 메뉴 아이콘을 빼면서. 그 전에는 누르면 바로 펼쳤다).
               그래서 위쪽은 로고 · + 둘 (펼친 도크에서 + 가 탭 옆 위쪽이라 접어도 위쪽에) */}
-          <button type="button" className="dock-logo" title={`옆 패널 펴기${hint("side")}`} aria-label="옆 패널 펴기" onClick={() => setView("agents")}>
+          <button
+            type="button"
+            className="dock-logo"
+            data-dock-menu=""
+            title="메뉴"
+            aria-label="Skein 메뉴"
+            aria-expanded={!!dockMenu}
+            onClick={toggleMenu((r) => new DOMRect(r.left, r.top, 0, r.height))}
+          >
             {logo}
+            {menuDot}
           </button>
           {plusBtn}
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
-          <div className="act-grid">
-            {gitBtn}
-            {ledgerBtn}
-            {settingsBtn}
-          </div>
         </nav>
       )}
 
@@ -1401,6 +1413,7 @@ export default function App() {
             onEnd={end}
           />
         )}
+        {dockMenu && <DockMenu at={dockMenu} places={places} now={activeTab?.kind ?? null} onUnfold={view ? undefined : () => setView("agents")} onClose={() => setDockMenu(null)} />}
         {addMenu && (
           <AddMenu
             at={addMenu}
@@ -1622,6 +1635,47 @@ function ActButton(props: {
   );
 }
 
+/** 메뉴의 줄을 ↑↓로 옮긴다 (Enter는 단추가 받는다) */
+const menuArrows = (box: React.RefObject<HTMLDivElement | null>) => (e: React.KeyboardEvent) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+  const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+};
+
+/** 로고 메뉴의 한 줄: 가운데에 여는 화면. `news` = 새로 볼 것 (오른쪽에 진하게, 없으면 단축키) */
+type Place = { kind: "git" | "ledger" | "settings"; name: string; icon: React.ReactNode; open: () => void; news?: string | null; key?: ShortcutId };
+
+/** 로고를 누르면 펴지는 메뉴. 지금 열린 화면은 브랜드 색. `onUnfold` = 도크를 접었을 때만 있는 맨 윗줄 */
+function DockMenu({ at, places, now, onUnfold, onClose }: { at: DOMRect; places: Place[]; now: string | null; onUnfold?: () => void; onClose: () => void }) {
+  const { box, pos } = useMenuBox(at, "[data-dock-menu]", onClose, []);
+  // 자리가 잡히면 첫 줄에 포커스: ↑↓ · Enter로 바로 고른다 (+ 메뉴처럼)
+  useEffect(() => box.current?.querySelector<HTMLButtonElement>("button")?.focus(), [pos]);
+  return (
+    <div className="menu dock-menu" role="menu" ref={box} style={pos} aria-label="Skein 메뉴" onKeyDown={menuArrows(box)}>
+      {onUnfold && (
+        <>
+          <button type="button" role="menuitem" onClick={() => (onClose(), onUnfold())}>
+            <PanelLeft size={16} /> 옆 패널 펴기
+            <span className="menu-key">{hint("side").trim().slice(1, -1)}</span>
+          </button>
+          <hr />
+        </>
+      )}
+      {places.map((p) => (
+        <Fragment key={p.kind}>
+          {p.kind === "settings" && <hr />}
+          <button type="button" role="menuitem" className={p.kind === now ? "on" : ""} onClick={() => (onClose(), p.open())}>
+            {p.icon} {p.name}
+            {p.news ? <b className="td-new">{p.news}</b> : p.key && <span className="menu-key">{hint(p.key).trim().slice(1, -1)}</span>}
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 /** 탭 줄 + 메뉴: 새 터미널, 새 에이전트 (모두 키퍼에) */
 function AddMenu(props: {
   at: DOMRect;
@@ -1652,14 +1706,6 @@ function AddMenu(props: {
       window.removeEventListener("keydown", key);
     };
   }, []);
-  /** ↑↓로 줄을 옮긴다 (Enter는 단추가 받는다) */
-  const arrows = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-  };
   const where = props.folder ? base(props.folder) : "홈 폴더";
   // 단추 아래에 펴고, 창 아래로 넘치면 단추 위로 (에이전트 목록 아래쪽 프로젝트의 + 에서 열 때)
   const [top, setTop] = useState(props.at.bottom + 4);
@@ -1669,7 +1715,7 @@ function AddMenu(props: {
     setTop(below + h > window.innerHeight - 8 ? Math.max(8, props.at.top - 4 - h) : below);
   }, [props.at]);
   return (
-    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }} onKeyDown={arrows}>
+    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }} onKeyDown={menuArrows(box)}>
       <span className="menu-note">{where}에서 열어요</span>
       <button
         type="button"

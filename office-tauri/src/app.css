@@ -193,11 +193,19 @@ svg { flex: 0 0 auto; }
 .dock-top { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; flex: none; }
 .dock-brand { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 2px; user-select: none; }
 .dock-word { display: block; flex: 0 1 auto; min-width: 0; width: auto; height: 22px; object-fit: contain; object-position: left center; -webkit-user-drag: none; }
-/* 로고 줄 오른쪽의 깃 그래프 · (일 장부) · 설정 · 접기 (2026-12-17 시안 B): 접기 단추(.ib)와 같은 30px, 서로 2px만 띄운 한 묶음 */
-.dock .dock-brand .act { width: 30px; height: 30px; border-radius: 9px; color: var(--text-2); }
-.dock .dock-brand .act.on { color: var(--brand-ink); }
-.dock-brand .act svg { width: 17px; height: 17px; }
-.dock-brand .act, .dock-brand .act ~ .dock-fold { margin-left: -6px; }
+/* 로고 = 메뉴 단추 (캔버스 「왼쪽 메뉴 (12-23)」 시안 3). 로고 그림의 자리는 접은 도크와 같게 (왼쪽 26px) */
+.dock-home { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; margin: -4px 0 -4px -4px; padding: 0 9px 0 4px; border: 0; border-radius: 11px; background: transparent; color: var(--text-2); cursor: pointer; }
+.dock-home:hover, .dock-home[aria-expanded="true"] { background: var(--tab-hover); }
+.dock-home > svg { flex: none; }
+.dock-mark { position: relative; flex: none; }
+/* 새로 볼 것: 로고를 가리지 않게 바깥 모서리에 */
+.dock-mark .act-dot { right: -1px; top: -3px; }
+.dock-logo .act-dot { right: -3px; top: -3px; }
+.dock-menu { min-width: 232px; }
+.dock-menu > button { gap: 10px; font-size: 13px; }
+.dock-menu > button svg { flex: none; }
+.dock-menu > button.on, .dock-menu > button.on:hover { background: var(--brand-soft); color: var(--brand-ink); font-weight: 650; }
+.dock-menu .td-new { margin-left: auto; }
 /* 미끄러지는 고르기 칸 (slide.tsx, 2026-12-16 「토스 슬라이드마냥」): 고른 칸 밑의 바탕 한 장이 미끄러진다. 고름 = 바탕 + 굵게, 마우스 올림 = 글자만 */
 .slide { position: relative; display: flex; gap: 0; padding: 3px; border-radius: 10px; background: var(--bg); }
 .slide button { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
@@ -228,11 +236,8 @@ svg { flex: 0 0 auto; }
 .dock.wide .split.side-split { top: 12px; bottom: 12px; right: -10px; }
 .dock.narrow { align-items: center; gap: 8px; width: 60px; padding: 8px 0 10px; }
 .dock.narrow.two { width: 80px; }
-/* 접은 도크 메뉴: 동그라미가 한 줄이면 메뉴도 한 줄, 두 줄이면 두 줄 */
-.act-grid { display: grid; grid-template-columns: 34px; gap: 2px 4px; flex: none; }
-.dock.narrow.two .act-grid { grid-template-columns: repeat(2, 34px); }
 .dock.narrow .logo { width: 32px; height: 32px; margin: 0; }
-/* 접은 도크의 로고 = 펴기 (누르면 펼친다) */
+/* 접은 도크의 로고도 메뉴 */
 .dock-logo { position: relative; flex: none; align-self: flex-start; width: 32px; height: 32px; margin: 0 0 2px 14px; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
 .group-sum { display: inline-flex; gap: 3px; margin-left: auto; }
 .group-sum i { width: 7px; height: 7px; border-radius: 50%; }
@@ -1696,6 +1701,7 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
   background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.55;
 }
 .lg-ask textarea:focus { outline: none; border-color: var(--brand); }
+.td-new { flex: none; color: var(--brand-ink); font-size: 10.5px; font-weight: 800; letter-spacing: 0.02em; }
 /* 처음 설정 (B-0 ① 저장소 고르기 → ② 찾은 규칙) */
 .lg-setup { width: min(560px, calc(100% - 48px)); margin: 72px auto 24px; display: flex; flex-direction: column; gap: 12px; }
 .lg-setup h2 { margin: 0; font-size: 19px; font-weight: 700; }

@@ -840,7 +840,7 @@ export default function SettingsView(props: Props) {
           key: "lab-ledger",
           title: "일 장부",
           words: "일 장부 배포 잊은 일 커밋 올림 개발계 운영 실험",
-          desc: "에이전트로 한 일이 운영까지 나갔는지 봐요. 켜면 왼쪽 위 로고 줄에 장부 단추가 생기고, 10분마다 저장소를 다시 봐요",
+          desc: "에이전트로 한 일이 운영까지 나갔는지 봐요. 켜면 왼쪽 위 메뉴에 일 장부가 생기고, 10분마다 저장소를 다시 봐요",
           node: <Toggle on={s.labLedger} onChange={(labLedger) => setSettings({ labLedger })} label="일 장부" />,
         },
       ],
