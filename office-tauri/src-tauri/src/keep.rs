@@ -3008,10 +3008,17 @@ mod tests {
         let shown = screen(&id, false).unwrap_or_default();
         let prompt = shown.lines().any(|l| l.trim_start().starts_with('❯') || l.trim_start().starts_with('›'));
         assert!(prompt && !shown.contains("command center"), "입력칸이 아니라 글자를 안 보냈어요:\n{shown}");
-        write(&id, "1+1은? 숫자만 답해").unwrap();
-        std::thread::sleep(Duration::from_millis(400));
+        // Codex 0.165는 첫 화면(움직이는 로고)이 도는 동안 친 글을 버린다: 입력칸에 보일 때까지 다시 친다
+        for _ in 0..8 {
+            write(&id, "1+1은? 숫자만 답해").unwrap();
+            std::thread::sleep(Duration::from_millis(800));
+            if screen(&id, false).unwrap_or_default().contains("1+1") {
+                break;
+            }
+        }
         write(&id, "\r").unwrap();
-        assert!(wait_status(&id, &["done"], 90, log, started).is_some(), "답이 안 끝났어요");
+        let answered = wait_status(&id, &["done"], 90, log, started).is_some();
+        assert!(answered, "답이 안 끝났어요:\n{}", screen(&id, false).unwrap_or_default());
         seen(&id).unwrap();
         wait_status(&id, &["idle"], 5, log, started);
         // Codex 대화 번호는 한 차례가 끝난 뒤 기록 파일에서 찾는다
