@@ -628,8 +628,8 @@ svg { flex: 0 0 auto; }
 .stage { position: relative; flex: 1; min-height: 0; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
 .stage-empty { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .toast {
-  /* 60: 프로젝트 추가 창(.qo-back)이 남아 있어도 「너무 큰 폴더라 못 더했어요」가 가림막 위에 보이게 */
-  position: absolute; left: 50%; bottom: 16px; z-index: 60; max-width: 80%; transform: translateX(-50%); padding: 9px 16px;
+  /* 70: 프로젝트 추가 창(.qo-back, 50)이 남아 있어도 「너무 큰 폴더라 못 더했어요」가 가림막 위에, 계정을 바꾼 알림이 계정 창(.acct, 60) 위에 보이게 */
+  position: absolute; left: 50%; bottom: 16px; z-index: 70; max-width: 80%; transform: translateX(-50%); padding: 9px 16px;
   border-radius: 999px; background: var(--text); color: var(--surface); font-size: 12.5px; box-shadow: var(--shadow-lift);
 }
 
@@ -1564,15 +1564,22 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .acct-head b { font-size: 13px; }
 .acct-check { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
 .acct-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.acct-list li { padding: 8px 8px 7px; border-radius: 9px; }
-.acct-list li.on { background: var(--brand-soft); }
-.acct-row { display: flex; align-items: center; gap: 6px; }
-.acct-mark { width: 10px; color: var(--brand); font-size: 10px; }
-.acct-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.acct-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.acct-name small { color: var(--muted); font-size: 11px; }
-.acct-now { color: var(--brand-ink); font-size: 11.5px; font-weight: 700; }
-.acct-bar { display: grid; grid-template-columns: 70px 1fr 34px 96px; align-items: center; gap: 6px; margin: 5px 0 0 16px; font-size: 11.5px; }
+.acct-pick {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.acct-pick:hover:not(.on, :disabled) { background: var(--hover); }
+.acct-pick.on { background: var(--brand-soft); cursor: default; }
+.acct-pick:disabled { cursor: default; }
+.acct-pick > .spin { color: var(--brand); }
+.acct-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--line-2); border-radius: 50%; color: #fff; }
+.acct-pick:hover:not(.on, :disabled) .acct-mark { border-color: var(--muted); }
+.acct-pick.on .acct-mark { border-color: var(--brand); background: var(--brand); }
+.acct-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.acct-body > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.acct-body > small { color: var(--muted); font-size: 11px; }
+.acct-body > .acct-bad { margin-left: 0; }
+.acct-bar { display: grid; grid-template-columns: 70px 1fr 34px 96px; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; }
 .acct-label { color: var(--text-2); }
 .acct-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .acct-track i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useShowBusy } from "./agents";
 import { call } from "./bridge";
-import { Refresh, Spinner } from "./icons";
+import { Check, Refresh, Spinner } from "./icons";
 import type { Account, Limit } from "./types";
 
 /** 계정 목록 (null = 아직 모름 또는 ccsw가 없다). 상태 줄과 계정 창이 같이 본다 */
@@ -201,48 +201,49 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
             <b>Claude 계정</b>
             <span className="acct-check">{checking ? <><Spinner size={12} /> 사용량 확인 중…</> : "사용량은 30분마다 새로 봐요"}</span>
           </div>
-          <ul className="acct-list">
+          {/* 줄 전체가 단추: 누르면 바로 그 계정으로. 하나만 쓰니 왼쪽 표시는 동그란 체크 (2026-12-29) */}
+          <ul className="acct-list" role="radiogroup" aria-label="쓸 계정">
             {list.map((a) => {
               const problem = a.usage?.error ? PROBLEM[a.usage.error] : undefined;
               const when = a.usage && !problem ? ago(a.usage.fetched_at, now) : "";
               return (
-                <li key={a.n} className={a.current ? "on" : ""}>
-                  <div className="acct-row">
-                    <span className="acct-mark" aria-hidden="true">{a.current ? "●" : ""}</span>
-                    <span className="acct-name">
+                <li key={a.n} role="presentation">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={a.current}
+                    className={`acct-pick${a.current ? " on" : ""}`}
+                    disabled={switching !== null}
+                    onClick={() => !a.current && use(a)}
+                  >
+                    {switching === a.n ? <Spinner size={18} /> : <span className="acct-mark">{a.current && <Check size={12} />}</span>}
+                    <span className="acct-body">
                       <b>{a.email}</b>
                       <small>
                         {a.plan}
                         {when && ` · ${when}`}
                         {a.usage?.error === "failed" && " · 확인 못 함"}
                       </small>
+                      {problem ? (
+                        <span className="acct-bad">{problem}</span>
+                      ) : (
+                        a.usage?.limits.map((l) => {
+                          const p = used(l, now);
+                          const reset = untilReset(l.resets_at, now);
+                          return (
+                            <span key={l.name} className="acct-bar">
+                              <span className="acct-label">{l.name}</span>
+                              <span className="acct-track">
+                                <i style={{ width: `${p}%` }} className={p >= 90 ? "full" : ""} />
+                              </span>
+                              <span className="acct-pct">{p}%</span>
+                              <span className="acct-reset">{reset && `${reset} 후 리셋`}</span>
+                            </span>
+                          );
+                        })
+                      )}
                     </span>
-                    {a.current ? (
-                      <span className="acct-now">지금</span>
-                    ) : (
-                      <button type="button" className="set-btn" disabled={switching !== null} onClick={() => use(a)}>
-                        {switching === a.n ? <Spinner size={12} /> : "바꾸기"}
-                      </button>
-                    )}
-                  </div>
-                  {problem ? (
-                    <p className="acct-bad">{problem}</p>
-                  ) : (
-                    a.usage?.limits.map((l) => {
-                      const p = used(l, now);
-                      const reset = untilReset(l.resets_at, now);
-                      return (
-                        <div key={l.name} className="acct-bar">
-                          <span className="acct-label">{l.name}</span>
-                          <span className="acct-track">
-                            <i style={{ width: `${p}%` }} className={p >= 90 ? "full" : ""} />
-                          </span>
-                          <span className="acct-pct">{p}%</span>
-                          <span className="acct-reset">{reset && `${reset} 후 리셋`}</span>
-                        </div>
-                      );
-                    })
-                  )}
+                  </button>
                 </li>
               );
             })}
