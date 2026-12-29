@@ -275,7 +275,7 @@ export function AddProjectDialog(props: {
   /** 처음 찾기 칸에 넣을 글 (미리보기 주소 값 github=) */
   initial?: string;
   projects: string[];
-  /** 이 맥에서 폴더 고르기 (창은 App이 닫는다) */
+  /** 이 맥에서 폴더 고르기 (고르면 App이 창을 닫고, 그만두면 이 창으로 돌아온다) */
   onFolder: () => void;
   onCloned: (root: string, existed: boolean) => void;
   onClose: () => void;

@@ -494,13 +494,14 @@ export default function App() {
     remember("ggl.projects", JSON.stringify(ps));
   };
   /** 폴더 고르기 창(⌘·⇧로 여러 개)으로 프로젝트를 더하고 고른 첫 저장소를 `then`으로 연다.
-   * 프로젝트는 한 목록(`ggl.projects`)이라 어디서 더해도 에이전트 목록·파일·깃 그래프에 같이 보인다 */
-  const addProject = async (then?: (r: string) => void) => {
+   * 프로젝트는 한 목록(`ggl.projects`)이라 어디서 더해도 에이전트 목록·파일·깃 그래프에 같이 보인다.
+   * 고른 저장소가 있으면 true (그만뒀거나 못 더했으면 false: 프로젝트 추가 창이 그대로 남는다) */
+  const addProject = async (then?: (r: string) => void): Promise<boolean> => {
     try {
       const { roots: picked, skipped } = await call<{ roots: string[]; skipped: string[] }>("pick_projects", {
         start: root ?? undefined,
       });
-      if (!picked.length && !skipped.length) return;
+      if (!picked.length && !skipped.length) return false;
       const fresh = picked.filter((r) => !projects.includes(r));
       if (fresh.length) saveProjects([...projects, ...fresh]);
       // 고른 첫 폴더가 노트 폴더인지 먼저 알아 둔다 (`then`이 깃 그래프여도 파일 목록으로 열게)
@@ -519,8 +520,10 @@ export default function App() {
           .filter(Boolean)
           .join(" · "),
       );
+      return picked.length > 0;
     } catch (e) {
       say(String(e));
+      return false;
     }
   };
   /** GitHub에서 받은 저장소를 프로젝트로 더한다 (받기는 github.tsx 창이 한다) */
@@ -1601,9 +1604,9 @@ export default function App() {
           step={adding.step}
           initial={adding.initial}
           projects={projects}
-          onFolder={() => {
-            setAdding(null);
-            void addProject(adding.then);
+          // 폴더를 고른 뒤에만 닫는다 (2026-12-29 「탐색기 취소하면 선택 모달까지 전부 꺼지는데 탐색기만 꺼지게」)
+          onFolder={async () => {
+            if (await addProject(adding.then)) setAdding(null);
           }}
           onCloned={cloned}
           onClose={() => setAdding(null)}
