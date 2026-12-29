@@ -1351,18 +1351,25 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 /* 에이전트 · Claude·Codex 줄을 펴면 보이는 모델·권한·추가 옵션과 칠 명령 (AgentSetup.tsx의 detail) */
 .set-launch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
 .set-launch-row > span { flex: 0 0 120px; color: var(--text-2); }
+/* 서버 주소 칸과 「만들기…」 줄 사이 */
+.set-relay { display: flex; flex-direction: column; gap: 16px; }
 /* 내 중계 서버 만들기: 단계 · 설명 글 (MobileSettings.tsx의 OwnRelay) */
 .set-own-relay { flex: 1 1 240px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 /* 내 중계 서버 만들기 창 (MobileSettings.tsx의 OwnRelayDialog): 프로젝트 추가 창(.qo.ap)과 같은 틀 */
-.qo.ap.or { width: min(720px, 92vw); }
+/* 앱 창이 낮으면 가운데(.or-body)만 스크롤된다 (위 12vh + 아래 24px을 남긴다) */
+.qo.ap.or { display: flex; flex-direction: column; width: min(720px, 92vw); max-height: calc(88vh - 24px); outline: none; }
+.or .ap-head, .or-foot { flex: none; }
+.or-body { min-height: 0; overflow-y: auto; }
 .or-lead { margin: 10px 22px 0; color: var(--text-2); font-size: 13px; line-height: 1.6; word-break: keep-all; }
 .or-how { display: flex; gap: 18px; align-items: flex-start; margin: 16px 22px 0; }
 .or-steps { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.or-steps li { display: flex; gap: 12px; align-items: flex-start; padding: 6px 8px; border-radius: 10px; cursor: default; transition: background 0.15s; }
+.or-steps li { border-radius: 10px; transition: background 0.15s; }
+.or-step { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.or-step:disabled { cursor: default; }
 .or-steps li.sel { background: var(--surface-2); }
-.or-steps li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.or-say { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .or-steps b { color: var(--text); font-size: 13px; font-weight: 600; }
-.or-steps li > div > span { color: var(--text-2); font-size: 12.5px; line-height: 1.55; word-break: keep-all; }
+.or-say > span { color: var(--text-2); font-size: 12.5px; line-height: 1.55; word-break: keep-all; }
 .or-n {
   flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 7px;
   background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600;
@@ -1371,7 +1378,7 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .or-steps li.now .or-n { background: var(--brand); color: #fff; }
 .or-steps li.now b { color: var(--brand-ink); }
 .or-steps li.past .or-n { background: var(--brand-soft); color: var(--brand-ink); }
-.or-steps li.past b, .or-steps li.past > div > span { color: var(--muted); }
+.or-steps li.past b, .or-steps li.past .or-say > span { color: var(--muted); }
 .or-stage { position: relative; flex: 0 0 240px; height: 168px; overflow: hidden; border-radius: 12px; background: var(--surface-2); }
 /* 체크리스트: 준비됐으면 검은 ✓ (어두운 화면은 글자색), 아니면 빨간 ✕ */
 .or-checks { display: flex; flex-direction: column; gap: 8px; margin: 16px 22px 0; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); list-style: none; }

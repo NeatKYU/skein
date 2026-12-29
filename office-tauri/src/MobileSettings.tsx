@@ -205,9 +205,10 @@ function OwnRelayDialog({
   const [step, setStep] = useState<string | null>(null);
   const [state, setState] = useState<"ready" | "running" | "done" | "failed">("ready");
   const [err, setErr] = useState<string | null>(null);
-  /** 움짤로 보여 줄 단계: 가만히 있으면 차례로 돌고, 단계에 마우스를 올리면 그 단계 */
+  /** 움짤로 보여 줄 단계: 가만히 있으면 차례로 돌고, 마우스를 올리면 그 단계, 누르면 그 단계에 고정 (다시 누르면 풀림, 2026-12-29) */
   const [shown, setShown] = useState(0);
-  // 미리보기 주소 값 orscene=<0~3>: 그 단계 움짤에 멈춰 둔다
+  const [over, setOver] = useState<number | null>(null);
+  // 미리보기 주소 값 orscene=<0~3>: 그 단계에 고정해 둔다
   const [pinned, setPinned] = useState<number | null>(() => {
     const v = new URLSearchParams(location.search).get("orscene");
     return v === null ? null : Number(v);
@@ -229,11 +230,11 @@ function OwnRelayDialog({
   // 지금 단계: 끝났으면 마지막(폰 한 번 열기), 하는 중이면 받은 글에 맞는 단계
   const now = state === "done" ? 3 : running ? Math.max(0, OWN_STEPS.findIndex((x) => step !== null && x.when.test(step))) : -1;
   useEffect(() => {
-    if (now >= 0 || pinned !== null) return;
+    if (now >= 0 || pinned !== null || over !== null) return;
     const t = setInterval(() => setShown((i) => (i + 1) % OWN_STEPS.length), SCENE_MS);
     return () => clearInterval(t);
-  }, [now, pinned]);
-  const scene = now >= 0 ? now : (pinned ?? shown);
+  }, [now, pinned, over]);
+  const scene = now >= 0 ? now : (pinned ?? over ?? shown);
   const close = () => !running && onClose();
   const start = () => {
     setErr(null);
@@ -255,6 +256,8 @@ function OwnRelayDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="or-title"
+        // 단계나 빈 곳을 눌러도 초점이 창 안에 남아 Esc가 듣는다 (WebKit은 누른 단추에 초점을 주지 않는다)
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && close()}
       >
@@ -264,75 +267,86 @@ function OwnRelayDialog({
             <Close size={16} />
           </button>
         </header>
-        <p className="or-lead">
-          폰이 맥과 다른 Wi-Fi나 LTE에 있을 때는 중계 서버를 거쳐 붙어요. Skein에 들어 있는 기본 서버는 만든 사람의 맥만 받아서, 내
-          Cloudflare 계정에 이 맥만 쓰는 중계 서버를 하나 올려요. 처음 한 번만 하면 돼요.
-        </p>
-        <div className="or-how">
-          <ol className="or-steps" onMouseLeave={() => setPinned(null)}>
-            {OWN_STEPS.map((x, i) => (
-              <li
-                key={x.title}
-                className={i === now ? "now" : i < now ? "past" : now < 0 && i === scene ? "sel" : undefined}
-                onMouseEnter={() => now < 0 && setPinned(i)}
-              >
-                <span className="or-n">{i < now ? <Check size={12} /> : i + 1}</span>
-                <div>
-                  <b>{x.title}</b>
-                  <span>{x.text}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="or-stage" aria-hidden="true">
-            <RelayScene key={scene} step={scene} />
+        {/* 앱 창이 낮으면 여기만 스크롤된다: 머리와 아래 단추는 늘 보인다 */}
+        <div className="or-body">
+          <p className="or-lead">
+            폰이 맥과 다른 Wi-Fi나 LTE에 있을 때는 중계 서버를 거쳐 붙어요. Skein에 들어 있는 기본 서버는 만든 사람의 맥만 받아서, 내
+            Cloudflare 계정에 이 맥만 쓰는 중계 서버를 하나 올려요. 처음 한 번만 하면 돼요.
+          </p>
+          <div className="or-how">
+            <ol className="or-steps" onMouseLeave={() => setOver(null)}>
+              {OWN_STEPS.map((x, i) => (
+                <li
+                  key={x.title}
+                  className={i === now ? "now" : i < now ? "past" : now < 0 && i === scene ? "sel" : undefined}
+                  onMouseEnter={() => setOver(i)}
+                >
+                  <button
+                    type="button"
+                    className="or-step"
+                    disabled={now >= 0}
+                    aria-pressed={pinned === i}
+                    onClick={() => setPinned((p) => (p === i ? null : i))}
+                  >
+                    <span className="or-n">{i < now ? <Check size={12} /> : i + 1}</span>
+                    <span className="or-say">
+                      <b>{x.title}</b>
+                      <span>{x.text}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="or-stage" aria-hidden="true">
+              <RelayScene key={scene} step={scene} />
+            </div>
           </div>
+          <ul className="or-checks">
+            <CheckRow
+              state={nodeState}
+              label="Node.js"
+              text={
+                !ready ? (
+                  "확인하는 중…"
+                ) : ready.node ? (
+                  `${ready.node}이 있어요`
+                ) : (
+                  <>
+                    없어요.{" "}
+                    <button type="button" className="or-link" onClick={() => void call("open_url", { url: "https://nodejs.org" }).catch(() => {})}>
+                      nodejs.org
+                    </button>
+                    에서 받거나 터미널에서 <code>brew install node</code>로 깐 뒤{" "}
+                    <button type="button" className="or-link" onClick={check}>
+                      다시 확인
+                    </button>
+                  </>
+                )
+              }
+            />
+            <CheckRow
+              state={netState}
+              label="인터넷"
+              text={
+                !ready ? (
+                  "확인하는 중…"
+                ) : ready.online ? (
+                  "Cloudflare에 닿아요"
+                ) : (
+                  <>
+                    Cloudflare에 닿지 않아요. 인터넷 연결을 본 뒤{" "}
+                    <button type="button" className="or-link" onClick={check}>
+                      다시 확인
+                    </button>
+                  </>
+                )
+              }
+            />
+            <CheckRow state="ok" label="비용" text="Cloudflare 무료 요금제로 돼요 (하루 10만 요청까지, 넘으면 그날만 멈춰요)" />
+            <CheckRow state="ok" label="안전" text="대화 내용은 맥과 폰만 읽어요. 중계 서버도 Cloudflare도 못 읽고, Skein은 Cloudflare 로그인 정보를 저장하지 않아요" />
+            <CheckRow state="ok" label="지우기" text="언제든 Cloudflare 대시보드 › Workers에서 skein-relay를 지우면 끝이에요" />
+          </ul>
         </div>
-        <ul className="or-checks">
-          <CheckRow
-            state={nodeState}
-            label="Node.js"
-            text={
-              !ready ? (
-                "확인하는 중…"
-              ) : ready.node ? (
-                `${ready.node}이 있어요`
-              ) : (
-                <>
-                  없어요.{" "}
-                  <button type="button" className="or-link" onClick={() => void call("open_url", { url: "https://nodejs.org" }).catch(() => {})}>
-                    nodejs.org
-                  </button>
-                  에서 받거나 터미널에서 <code>brew install node</code>로 깐 뒤{" "}
-                  <button type="button" className="or-link" onClick={check}>
-                    다시 확인
-                  </button>
-                </>
-              )
-            }
-          />
-          <CheckRow
-            state={netState}
-            label="인터넷"
-            text={
-              !ready ? (
-                "확인하는 중…"
-              ) : ready.online ? (
-                "Cloudflare에 닿아요"
-              ) : (
-                <>
-                  Cloudflare에 닿지 않아요. 인터넷 연결을 본 뒤{" "}
-                  <button type="button" className="or-link" onClick={check}>
-                    다시 확인
-                  </button>
-                </>
-              )
-            }
-          />
-          <CheckRow state="ok" label="비용" text="Cloudflare 무료 요금제로 돼요 (하루 10만 요청까지, 넘으면 그날만 멈춰요)" />
-          <CheckRow state="ok" label="안전" text="대화 내용은 맥과 폰만 읽어요. 중계 서버도 Cloudflare도 못 읽고, Skein은 Cloudflare 로그인 정보를 저장하지 않아요" />
-          <CheckRow state="ok" label="지우기" text="언제든 Cloudflare 대시보드 › Workers에서 skein-relay를 지우면 끝이에요" />
-        </ul>
         <footer className="or-foot">
           <span className={`or-state${state === "failed" ? " bad" : ""}`}>
             {running && <Spinner size={13} />}

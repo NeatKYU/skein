@@ -764,10 +764,10 @@ export default function SettingsView(props: Props) {
             </>
           ),
           below: ms?.relay.on ? (
-            <>
+            <div className="set-relay">
               <RelayAddress st={ms} onSave={mobile.relay} />
               <OwnRelay st={ms} onMake={mobile.ownRelay} onCancel={mobile.cancelOwnRelay} />
-            </>
+            </div>
           ) : undefined,
         },
         ...(ms?.phones ?? []).map((p) => ({
