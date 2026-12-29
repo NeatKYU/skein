@@ -540,6 +540,16 @@ export default function App() {
         : `${base(r)} 저장소를 받아서 ${fresh ? "프로젝트로 더했어요" : "열었어요"}`,
     );
   };
+  /** GitHub 목록에서 이 맥에 이미 있는 저장소 열기: 프로젝트로 더하고 파일 목록으로 (열 곳이 따로 있으면 그곳으로) */
+  const openHere = (r: string) => {
+    if (!projects.includes(r)) saveProjects([...projects, r]);
+    if (adding?.then) adding.then(r);
+    else {
+      setRoot(r);
+      setView("files");
+    }
+    setAdding(null);
+  };
   const toggleGit = async () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     // 에이전트 탭을 보고 있으면 그 에이전트의 저장소 (에이전트 머리의 깃 단추를 뺀 대신, 2026-12-16)
@@ -1625,12 +1635,13 @@ export default function App() {
         <AddProjectDialog
           step={adding.step}
           initial={adding.initial}
-          projects={projects}
+          repos={allRoots.filter((r) => !noteRootsRef.current.has(r))}
           // 폴더를 고른 뒤에만 닫는다 (2026-12-29 「탐색기 취소하면 선택 모달까지 전부 꺼지는데 탐색기만 꺼지게」)
           onFolder={async () => {
             if (await addProject(adding.then)) setAdding(null);
           }}
           onCloned={cloned}
+          onOpen={openHere}
           onClose={() => setAdding(null)}
         />
       )}

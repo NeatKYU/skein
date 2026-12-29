@@ -932,6 +932,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
             ],
             problem: null,
           },
+    github_here: { "wegooli/freezz-farm": `${HOME}/dev/freezz-farm`, "wegooli/freezz-admin": `${HOME}/dev/client/freezz-admin` },
     github_target: (() => {
       const m = String(args?.input ?? "").trim().match(/^(?:https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
       return m ? { url: `https://github.com/${m[1]}/${m[2]}.git`, name: m[2] } : null;

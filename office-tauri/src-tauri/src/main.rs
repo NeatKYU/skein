@@ -156,6 +156,12 @@ async fn github_repos() -> Result<github::Repos, String> {
     blocking(|| Ok(github::repos())).await
 }
 
+/// 이 맥에 이미 있는 GitHub 저장소: 소문자 owner/이름 → 폴더
+#[tauri::command]
+async fn github_here(roots: Vec<String>, parent: Option<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    blocking(move || Ok(github::here(&roots, parent.as_deref()))).await
+}
+
 /// 넣은 글자(주소, owner/이름)에서 받을 주소와 폴더 이름. 모르면 null
 #[tauri::command]
 fn github_target(input: String) -> Option<github::Target> {
@@ -1129,6 +1135,7 @@ fn main() {
             agent_catalog,
             pick_projects,
             github_repos,
+            github_here,
             github_target,
             github_clone,
             github_clone_cancel,

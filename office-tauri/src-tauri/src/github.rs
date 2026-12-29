@@ -3,6 +3,7 @@
 //! gh가 없어도 주소(https://github.com/…, git@github.com:…, owner/이름)를 넣으면 받는다.
 //! 한 번에 하나만 받는다. 받는 동안 그만두면 git을 멈추고 반쯤 받은 폴더를 지운다.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -434,16 +435,68 @@ pub fn target(input: &str) -> Option<Target> {
     (plain(owner) && plain(repo) && !owner.starts_with('.')).then(|| Target { url: format!("https://github.com/{owner}/{repo}.git"), name: repo.into() })
 }
 
-/// 같은 저장소를 가리키는 주소인지 (https·ssh, .git 유무, 대소문자를 가리지 않는다)
+/// 견주기 좋은 모양의 주소: `host/owner/이름` (https·ssh, .git 유무, 대소문자를 가리지 않는다)
+fn repo_key(u: &str) -> String {
+    let u = u.trim().trim_end_matches('/').to_lowercase();
+    let u = u.strip_suffix(".git").unwrap_or(&u).to_string();
+    let path = u.split_once("://").map(|(_, r)| r.to_string()).unwrap_or_else(|| u.replacen(':', "/", 1));
+    // user@host/owner/repo → host/owner/repo
+    path.rsplit_once('@').map(|(_, r)| r.to_string()).unwrap_or(path)
+}
+
+/// 같은 저장소를 가리키는 주소인지
 fn same_repo(a: &str, b: &str) -> bool {
-    let key = |u: &str| {
-        let u = u.trim().trim_end_matches('/').to_lowercase();
-        let u = u.strip_suffix(".git").unwrap_or(&u).to_string();
-        let path = u.split_once("://").map(|(_, r)| r.to_string()).unwrap_or_else(|| u.replacen(':', "/", 1));
-        // user@host/owner/repo → host/owner/repo
-        path.rsplit_once('@').map(|(_, r)| r.to_string()).unwrap_or(path)
+    repo_key(a) == repo_key(b)
+}
+
+/// `.git/config`에서 origin 주소만 읽는다 (폴더가 수십 개라 git을 그때마다 띄우지 않는다)
+fn origin_in(config: &str) -> Option<String> {
+    let mut here = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            here = line == "[remote \"origin\"]";
+        } else if here {
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim() == "url" {
+                    return Some(v.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 이 맥에 있는 GitHub 저장소: 소문자 `owner/이름` → 폴더. 목록에서 「받기」 대신 「열기」로 보이는 데 쓴다 (2026-12-29 시안 2).
+/// 아는 저장소(`roots`)와, 그 저장소들과 받을 곳(`parent`) 바로 아래 폴더만 본다.
+/// 홈 바로 아래와 ~/Library는 훑지 않는다: 문서 · 다운로드 · 다른 앱의 자료를 건드리면 macOS가 허락을 묻는다
+pub fn here(roots: &[String], parent: Option<&str>) -> HashMap<String, String> {
+    here_in(roots, parent, &PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))
+}
+
+fn here_in(roots: &[String], parent: Option<&str>, home: &Path) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    let mut add = |dir: &Path| {
+        // 워크트리는 .git이 파일이라 여기서 빠진다 (원래 저장소가 따로 잡힌다)
+        let Ok(config) = std::fs::read_to_string(dir.join(".git/config")) else { return };
+        let Some(key) = origin_in(&config).map(|u| repo_key(&u)) else { return };
+        let Some((host, full)) = key.split_once('/') else { return };
+        // 계정마다 나눠 둔 ssh 별명 (git@github-work:owner/이름)도 GitHub으로 본다
+        if host == "github.com" || (host.starts_with("github") && !host.contains('.')) {
+            found.entry(full.to_string()).or_insert_with(|| dir.to_string_lossy().into_owned());
+        }
     };
-    key(a) == key(b)
+    roots.iter().for_each(|r| add(Path::new(r)));
+    let mut parents: Vec<&Path> = parent.map(Path::new).into_iter().chain(roots.iter().filter_map(|r| Path::new(r).parent())).collect();
+    parents.sort();
+    parents.dedup();
+    for p in parents {
+        if p.parent().is_none() || home.starts_with(p) || p.starts_with(home.join("Library")) {
+            continue;
+        }
+        let Ok(dirs) = std::fs::read_dir(p) else { continue };
+        dirs.flatten().take(500).for_each(|d| add(&d.path()));
+    }
+    found
 }
 
 /// git clone의 진행 줄을 화면 말로 바꾼다
@@ -706,6 +759,29 @@ mod tests {
         assert!(got.lock().unwrap().as_ref().is_some_and(|c| c.url.starts_with("https://github.com/") && c.code.len() >= 8));
         assert!(LOGGING_IN.lock().unwrap().is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 이 맥에 있는 저장소 찾기: 아는 저장소의 옆 폴더까지, 홈 바로 아래와 ~/Library는 훑지 않는다
+    #[test]
+    fn finds_repos_on_this_mac() {
+        let home = std::env::temp_dir().join(format!("skein-here-{}", std::process::id()));
+        let repo = |at: &str, url: &str| {
+            let dir = home.join(at);
+            std::fs::create_dir_all(dir.join(".git")).unwrap();
+            std::fs::write(dir.join(".git/config"), format!("[core]\n\tbare = false\n[remote \"up\"]\n\turl = nope\n[remote \"origin\"]\n\turl = {url}\n\tfetch = x\n")).unwrap();
+            dir.to_string_lossy().into_owned()
+        };
+        let known = repo("dev/a", "https://github.com/Wegooli/A.git");
+        let side = repo("dev/b-folder", "git@github-work:wegooli/b.git");
+        repo("dev/other", "https://gitlab.com/wegooli/c.git");
+        repo("outside", "https://github.com/wegooli/outside.git");
+        let top = repo("top", "ssh://git@github.com/NeatKYU/top");
+        repo("Library/x/note", "https://github.com/wegooli/note.git");
+        let library = home.join("Library/x").to_string_lossy().into_owned();
+        let got = here_in(&[known.clone(), top.clone()], Some(&library), &home);
+        let want = [("wegooli/a", known), ("wegooli/b", side), ("neatkyu/top", top)].map(|(k, v)| (k.to_string(), v));
+        assert_eq!(got, HashMap::from(want));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// 이 맥의 진짜 gh 상태 (읽기만)

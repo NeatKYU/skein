@@ -824,30 +824,61 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .qo-none { padding: 14px; color: var(--muted); font-size: 13px; }
 /* 검색어에 맞은 글자: VS Code처럼 색 + 굵게 */
 .qo-list mark { background: none; color: var(--brand-ink); font-weight: 700; }
-/* 프로젝트 추가 → GitHub에서 가져오기 (github.tsx): 빠른 열기 창 모양 + 두 줄 저장소 줄, 아래에 받을 곳 · 받기 */
-.qo.gh { display: flex; flex-direction: column; width: min(640px, 92vw); }
-.gh-list { height: min(420px, 52vh); max-height: none; }
-.gh-list button { flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 12px; }
-.gh-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.qo-list .gh-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text); font-size: 13.5px; white-space: nowrap; text-overflow: ellipsis; }
-.qo-list .gh-owner { color: var(--muted); font-size: 13px; font-weight: 400; }
-.gh-tag {
-  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 999px;
-  color: var(--text-2); font-size: 10.5px; font-style: normal; white-space: nowrap;
+/* 프로젝트 추가 → GitHub에서 가져오기 (github.tsx, 2026-12-29 시안 2): 왼쪽 소유자별 이름, 오른쪽 고른 저장소 */
+.qo.gh { display: flex; flex-direction: column; width: min(740px, 92vw); }
+.gh-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--line); color: var(--text-2); }
+.gh-head .qo-input { min-width: 0; padding: 0 4px; }
+.gh-body { display: flex; height: min(408px, 58vh); }
+.gh-list { flex: 0 0 290px; box-sizing: border-box; overflow: auto; padding: 2px 8px 8px; }
+.gh-list.off { opacity: 0.45; }
+.gh-list:only-child { flex: 1; }
+.gh-from { margin: 0; padding: 10px 12px 5px; overflow: hidden; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.gh-list button {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text); font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer;
 }
-.qo-list .gh-when { flex: 0 0 auto; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-.qo-list .gh-desc { display: block; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.gh-list button:hover:not(:disabled) { background: var(--hover); }
+.gh-list button.on, .gh-list button.on:hover:not(:disabled) { background: var(--brand-soft); }
+.gh-list button:disabled { cursor: default; }
+.gh-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gh-list mark { background: none; color: var(--brand-ink); font-weight: 700; }
+.gh-here { display: grid; flex: none; color: var(--brand); }
+.gh-one { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 24px 24px 20px; border-left: 1px solid var(--line); }
+.gh-one h2 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.gh-meta { display: flex; align-items: center; gap: 6px; margin: 5px 0 0; color: var(--text-2); font-size: 12.5px; }
+.gh-meta span { display: grid; }
+.gh-desc { min-height: 0; margin: 16px 0 12px; overflow: auto; font-size: 13.5px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
+.gh-one .gh-err { max-height: 84px; margin: 0 0 12px; overflow: auto; color: var(--danger); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 받을 자리: 폴더와 그 안에 생길 폴더 */
+.gh-spot { flex: none; padding: 10px 8px 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 12.5px; }
+.gh-spot > div { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.gh-spot svg { flex: none; color: var(--muted); }
+.gh-spot .in { position: relative; min-height: 26px; padding-left: 27px; font-weight: 600; }
+.gh-spot .in svg { color: var(--brand); }
+.gh-spot .in::before {
+  content: ""; position: absolute; left: 7px; top: -4px; box-sizing: border-box; width: 13px; height: 18px;
+  border: solid var(--line-2); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 6px;
+}
+.gh-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gh-spot button { height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; }
+.gh-spot button:hover { background: var(--hover); color: var(--text); }
+.gh-go { display: flex; flex: none; align-items: center; gap: 12px; height: 38px; margin-top: 12px; }
+.gh-go .pill.dark { flex: 1; justify-content: center; height: 38px; font-size: 13px; }
+.gh-go .pill.dark:hover { opacity: 0.88; }
+.gh-go .pill:disabled { opacity: 0.4; cursor: default; }
+.gh-pct { min-width: 34px; color: var(--text-2); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.gh-bar { display: block; flex: 1; height: 5px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.gh-bar i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 0.2s; }
+:root.still .gh-bar i { transition: none; }
 .gh-note {
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 8px 12px 0; padding: 8px 12px; border-radius: 10px;
   background: var(--surface-2); color: var(--text-2); font-size: 12px; line-height: 1.5;
 }
-.gh-note.gh-err { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-note p { margin: 0; }
-.gh-back { width: 26px; height: 26px; margin-left: -8px; margin-right: -4px; }
 /* 찾기 칸 오른쪽 계정 이름: 누르면 GitHub 연결 칸을 편다 */
 .gh-acct {
-  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; height: 24px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px;
-  background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer;
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text-2); font-size: 12.5px; cursor: pointer;
 }
 .gh-acct:hover, .gh-acct.on { background: var(--hover); color: var(--text); }
 .gh-acct:disabled { opacity: 0.5; cursor: default; }
@@ -879,6 +910,7 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .ap-accts small { color: var(--muted); font-size: 11.5px; }
 .ap-gh .pill:disabled { opacity: 0.5; cursor: default; }
 .gh-connect .ap-gh { margin: 8px 12px 0; padding: 12px 14px; border: 0; border-radius: 12px; }
+.gh-connect:last-child .ap-gh, .gh-note:last-child { margin-bottom: 12px; }
 /* GitHub 로그인 칸 (설정 → GitHub, GitHub 연결 칸): 일회용 코드를 크게 */
 .gh-login { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--text-2); font-size: 12.5px; }
 .gh-code {
@@ -888,22 +920,6 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .gh-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .gh-wait svg { color: var(--brand); }
 .gh-login .gh-err { margin: 0; color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
-.gh-busy { display: flex; flex-direction: column; justify-content: center; gap: 10px; height: min(420px, 52vh); padding: 0 40px; }
-.gh-busy-line { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
-.gh-busy-line .spin, .gh-busy-line svg { color: var(--brand); }
-.gh-busy-line b { color: var(--text); font-size: 14px; }
-.gh-pct { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
-.gh-bar { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
-.gh-bar i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 0.2s; }
-:root.still .gh-bar i { transition: none; }
-.gh-busy small { color: var(--muted); font-size: 12px; }
-.gh-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
-.gh-where { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; }
-.gh-where span { flex: 0 0 auto; }
-.gh-where code {
-  min-width: 0; overflow: hidden; color: var(--text); font: 12px "SF Mono", ui-monospace, Menlo, monospace; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left;
-}
-.gh-foot .pill:disabled { opacity: 0.4; cursor: default; }
 
 /* ── 에이전트 탭: 머리 · 대화창 ── */
 .ag { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }

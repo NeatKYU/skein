@@ -2,7 +2,7 @@
 // 아이콘 줄 + 를 누르면 창: 이 맥에서 폴더 고르기 / GitHub에서 가져오기 + 아래에 GitHub 연결 칸(로그인·계정 바꾸기).
 // GitHub를 고르면 같은 창이 저장소 목록이 된다: 내 저장소 목록(gh 로그인, Rust github.rs)을 찾거나 주소·owner/이름을 넣어 고르고,
 // 받을 곳 아래 저장소 이름 폴더로 git clone 한 뒤 App이 프로젝트로 더한다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ago, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { GithubMark } from "./brandIcons";
@@ -274,10 +274,12 @@ export function AddProjectDialog(props: {
   step: "choose" | "github";
   /** 처음 찾기 칸에 넣을 글 (미리보기 주소 값 github=) */
   initial?: string;
-  projects: string[];
+  /** 아는 저장소들 (노트 폴더는 뺀 것): 받을 곳의 처음 값과 이 맥에 있는 저장소를 찾는 데 쓴다 */
+  repos: string[];
   /** 이 맥에서 폴더 고르기 (고르면 App이 창을 닫고, 그만두면 이 창으로 돌아온다) */
   onFolder: () => void;
   onCloned: (root: string, existed: boolean) => void;
+  onOpen: (root: string) => void;
   onClose: () => void;
 }) {
   const [step, setStep] = useState(props.step);
@@ -292,8 +294,9 @@ export function AddProjectDialog(props: {
       <GithubDialog
         gh={gh}
         initial={props.initial}
-        projects={props.projects}
+        repos={props.repos}
         onCloned={props.onCloned}
+        onOpen={props.onOpen}
         onBack={() => setStep("choose")}
         onClose={props.onClose}
       />
@@ -380,26 +383,44 @@ function marked(text: string, from: number, hits: Set<number>) {
   return parts;
 }
 
-/** 받을 곳의 처음 값: 지난번에 받은 곳, 없으면 더한 프로젝트들이 가장 많이 모인 폴더 (둘 다 없으면 Rust가 ~/dev 또는 홈) */
-function firstParent(projects: string[]): string | null {
+/** 받을 곳의 처음 값: 지난번에 받은 곳, 없으면 아는 저장소가 가장 많이 모인 폴더 (둘 다 없으면 Rust가 ~/dev 또는 홈).
+ *  노트 폴더는 세지 않는다 (2026-12-29: 옵시디언 볼트의 부모가 뽑혀 받을 곳이 iCloud 폴더였다) */
+function firstParent(repos: string[]): string | null {
   const kept = localStorage.getItem("ggl.cloneParent");
   if (kept) return kept;
   const count = new Map<string, number>();
-  for (const p of projects) {
+  for (const p of repos) {
     const parent = p.slice(0, p.lastIndexOf("/"));
     if (parent && !/^\/Users\/[^/]+$/.test(parent)) count.set(parent, (count.get(parent) ?? 0) + 1);
   }
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-type Item = { key: string; input: string; full: string; name: string; repo?: Repo; hits: Set<number> };
+/** 목록의 한 줄. `from` = 묶음 이름 (소유자, 넣은 주소면 그 호스트까지) */
+type Item = { key: string; input: string; full: string; from: string; name: string; repo?: Repo; hits: Set<number> };
 
-/** GitHub 목록 (프로젝트 추가 창에서 GitHub를 고른 뒤) */
+/** 받는 단계마다 0~100을 다시 세는 것을 막대 하나로 잇는다 (단계가 바뀔 때 막대가 되돌아가지 않게) */
+function overall(step: Progress | null): number {
+  const pct = step?.pct ?? 0;
+  if (step?.label === "받는 중") return Math.round(pct * 0.9);
+  if (step?.label === "정리하는 중") return 90 + Math.round(pct * 0.08);
+  if (step?.label === "파일 쓰는 중") return 98 + Math.round(pct * 0.02);
+  return 0;
+}
+
+/**
+ * GitHub 목록 (프로젝트 추가 창에서 GitHub를 고른 뒤). 2026-12-29 「이 부분 너무 별로인데」 → 캔버스 「GitHub에서 가져오기」 시안 2:
+ * 왼쪽은 소유자별 이름만, 오른쪽에 고른 저장소의 설명 · 받을 자리 · 받기. 줄을 누르면 고르기만 하고,
+ * 받기는 단추 · Enter · 두 번 누르기로. 이 맥에 이미 있는 저장소는 폴더 그림이 붙고 단추가 「열기」다 (`github_here`)
+ */
 function GithubDialog(props: {
   gh: GhState;
-  projects: string[];
+  /** 아는 저장소들 (노트 폴더는 뺀 것) */
+  repos: string[];
   initial?: string;
   onCloned: (root: string, existed: boolean) => void;
+  /** 이 맥에 이미 있는 저장소 열기 */
+  onOpen: (root: string) => void;
   /** 고르기로 돌아가기 */
   onBack: () => void;
   onClose: () => void;
@@ -412,7 +433,9 @@ function GithubDialog(props: {
   const [parent, setParent] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ name: string; step: Progress | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
+  /** 이 맥에 있는 저장소: 소문자 owner/이름 → 폴더 */
+  const [here, setHere] = useState<Record<string, string>>({});
+  const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const account = gh.st?.accounts.find((a) => a.active) ?? null;
   /** 계정 이름을 눌러 연결 칸을 폈다 */
@@ -431,12 +454,21 @@ function GithubDialog(props: {
 
   useEffect(() => {
     void loadRepos();
-    call<string | null>("clone_parent", { start: firstParent(props.projects), pick: false })
+    call<string | null>("clone_parent", { start: firstParent(props.repos), pick: false })
       .then(setParent)
       .catch(() => {});
     const off = listenTo<Progress>("clone-progress", (step) => setBusy((b) => (b ? { ...b, step } : b)));
     return () => void off.then((f) => f());
   }, []);
+
+  useEffect(() => {
+    if (!parent) return;
+    let alive = true;
+    call<Record<string, string>>("github_here", { roots: props.repos, parent })
+      .then((r) => alive && setHere(r))
+      .catch(() => {});
+    return () => void (alive = false);
+  }, [parent]);
 
   // 넣은 글이 주소·owner/이름이면 그것도 받을 수 있게 (알아보기는 Rust 한 곳에서)
   useEffect(() => {
@@ -458,18 +490,30 @@ function GithubDialog(props: {
     const all = repos?.repos ?? [];
     const query = q.toLowerCase().replace(/\s+/g, "");
     const found: (Item & { score: number })[] = [];
-    if (!query) all.forEach((r) => found.push({ key: r.full, input: r.url, full: r.full, name: base(r.full), repo: r, hits: new Set(), score: 0 }));
+    const row = (r: Repo) => ({ key: r.full, input: r.url, full: r.full, from: r.full.slice(0, r.full.lastIndexOf("/")), name: base(r.full), repo: r });
+    if (!query) all.forEach((r) => found.push({ ...row(r), hits: new Set(), score: 0 }));
     else
       for (const r of all) {
-        const m = fuzzy(r.full, query);
-        if (m) found.push({ key: r.full, input: r.url, full: r.full, name: base(r.full), repo: r, hits: new Set(m.hits), score: m.score });
+        // 줄에는 이름만 보이니 이름에서 찾는다 (owner까지 섞어 찾으면 「web」에 「WEgooli/moBility」가 걸렸다).
+        // owner/이름으로 넣었으면 둘을 이어서, owner만 넣었으면 그 묶음 전부
+        const it = row(r);
+        const at = r.full.length - it.name.length;
+        const m = query.includes("/") ? fuzzy(r.full, query) : fuzzy(it.name, query);
+        if (m) found.push({ ...it, hits: new Set(query.includes("/") ? m.hits : m.hits.map((h) => h + at)), score: m.score });
+        else if (it.from.toLowerCase().includes(query)) found.push({ ...it, hits: new Set(), score: 0 });
       }
     // 점수가 같으면 최근에 푸시한 차례 그대로 (sort는 안정 정렬)
     found.sort((a, b) => b.score - a.score);
     // 넣은 주소: 목록에 같은 저장소가 없을 때만 맨 위에
     const same = typed && found.find((f) => f.repo && `https://github.com/${f.full}.git`.toLowerCase() === typed.url.toLowerCase());
-    const top: Item[] = typed && !same ? [{ key: `typed:${typed.url}`, input: q.trim(), full: typed.url, name: typed.name, hits: new Set() }] : [];
-    return [...top, ...found];
+    const at = typed?.url.replace(/^\w+:\/\//, "").replace(/^[^@/]*@/, "").replace(/\.git$/, "") ?? "";
+    const top: Item[] =
+      typed && !same
+        ? [{ key: `typed:${typed.url}`, input: q.trim(), full: at.replace(/^github\.com[/:]/, ""), from: at.replace(/^github\.com[/:]/, "").replace(/[/:][^/:]*$/, ""), name: typed.name, hits: new Set() }]
+        : [];
+    // 소유자끼리 묶는다: 묶음은 첫 저장소가 나온 차례, 묶음 안은 그 차례 그대로 (화살표로 옮기는 차례도 보이는 차례와 같다)
+    const all2 = [...top, ...found];
+    return [...new Set(all2.map((x) => x.from))].flatMap((o) => all2.filter((x) => x.from === o));
   }, [repos, q, typed]);
 
   useEffect(() => setSel(0), [q, typed]);
@@ -478,9 +522,15 @@ function GithubDialog(props: {
   }, [sel]);
 
   const chosen = items[sel] ?? null;
+  /** 이 맥에 있으면 그 폴더 (넣은 주소도 GitHub 것이면 owner/이름으로 견준다) */
+  const pathOf = (it: Item | null) => (it && here[it.full.toLowerCase()]) || null;
+  const mine = pathOf(chosen);
 
-  const clone = async (item: Item | null) => {
+  /** 받거나, 이 맥에 있으면 그 폴더를 연다 */
+  const go = async (item: Item | null) => {
     if (!item || busy || !parent) return;
+    const at = pathOf(item);
+    if (at) return props.onOpen(at);
     setError(null);
     setBusy({ name: item.name, step: null });
     try {
@@ -495,6 +545,8 @@ function GithubDialog(props: {
     }
   };
 
+  useEffect(() => setError(null), [chosen?.key, parent]);
+
   const changeParent = async () => {
     const picked = await call<string | null>("clone_parent", { start: parent, pick: true }).catch(() => null);
     if (picked) {
@@ -508,12 +560,14 @@ function GithubDialog(props: {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown") setSel((s) => Math.min(s + 1, items.length - 1));
     else if (e.key === "ArrowUp") setSel((s) => Math.max(s - 1, 0));
-    else if (e.key === "Enter") void clone(chosen);
+    else if (e.key === "Enter") void go(chosen);
     else return;
     e.preventDefault();
   };
 
-  const pct = busy?.step?.pct ?? null;
+  const pct = overall(busy?.step ?? null);
+  const r = chosen?.repo;
+  const spot = mine ? mine.slice(0, mine.lastIndexOf("/")) : parent;
   return (
     // 받는 동안은 바깥을 눌러도 닫지 않는다 (그만두기 단추로만)
     <div className="qo-back" onMouseDown={() => !busy && onClose()}>
@@ -524,18 +578,17 @@ function GithubDialog(props: {
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
       >
-        <label className="qo-field">
-          {!busy && (
-            <button type="button" className="ib gh-back" onClick={props.onBack} aria-label="뒤로" title="프로젝트 추가로 돌아가기">
-              <ChevronLeft size={17} />
-            </button>
-          )}
+        <div className="gh-head">
+          <button type="button" className="ib" onClick={props.onBack} disabled={!!busy} aria-label="뒤로" title="프로젝트 추가로 돌아가기">
+            <ChevronLeft size={17} />
+          </button>
           <GithubMark size={17} />
           <input
             ref={input}
             autoFocus
             className="qo-input"
-            placeholder="내 저장소 찾기, 또는 주소 · owner/이름 붙여 넣기"
+            aria-label="저장소 찾기"
+            placeholder="저장소 이름이나 주소"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={key}
@@ -554,120 +607,120 @@ function GithubDialog(props: {
               {account.user} <ChevronDown size={12} />
             </button>
           )}
-        </label>
-        {busy ? (
-          <div className="gh-busy" aria-live="polite">
-            <span className="gh-busy-line">
-              <Spinner size={15} />
-              <b>{busy.name}</b>
-              <span>{busy.step?.label ?? "GitHub에 붙는 중"}</span>
-              {pct != null && <span className="gh-pct">{pct}%</span>}
-            </span>
-            <span className="gh-bar" aria-hidden="true">
-              <i style={{ width: `${pct ?? 0}%` }} />
-            </span>
-            <small>{tilde(`${parent}/${busy.name}`)}에 받고 있어요</small>
+          <button type="button" className="ib" onClick={onClose} disabled={!!busy} aria-label="닫기" title="닫기 (Esc)">
+            <Close size={16} />
+          </button>
+        </div>
+        {(acct || needConnect) && !busy && (
+          <div className="gh-connect">
+            <GithubConnect
+              gh={gh}
+              onChanged={() => {
+                setRepos(null);
+                void loadRepos();
+              }}
+            />
           </div>
-        ) : (
-          <>
-            {(acct || needConnect) && (
-              <div className="gh-connect">
-                <GithubConnect
-                  gh={gh}
-                  onChanged={() => {
-                    setRepos(null);
-                    void loadRepos();
-                  }}
-                />
-              </div>
-            )}
-            {/* 연결은 됐는데 목록을 못 읽었을 때 (네트워크 같은). 연결이 안 된 까닭은 위 칸이 말한다 */}
-            {repos?.problem && gh.st && !needConnect && (
-              <div className="gh-note">
-                <p>{repos.problem}</p>
-              </div>
-            )}
-            <ul className="qo-list gh-list" role="listbox" ref={list}>
-              {items.map((it, i) => {
-                const r = it.repo;
-                const slash = it.full.lastIndexOf("/") + 1;
-                return (
-                  <li key={it.key} role="option" aria-selected={i === sel} data-i={i}>
-                    <button type="button" className={i === sel ? "on" : ""} onMouseEnter={() => setSel(i)} onClick={() => void clone(it)}>
-                      <span className="gh-line">
-                        {r ? (
-                          <span className="gh-name">
-                            <span className="gh-owner">{marked(it.full.slice(0, slash), 0, it.hits)}</span>
-                            <b>{marked(it.full.slice(slash), slash, it.hits)}</b>
-                          </span>
-                        ) : (
-                          <span className="gh-name">
-                            <b>{it.name}</b>
-                            <span className="gh-owner"> · 이 주소에서 받기</span>
-                          </span>
-                        )}
-                        {r?.private && (
-                          <i className="gh-tag" title="비공개 저장소">
-                            <Lock size={11} /> 비공개
-                          </i>
-                        )}
-                        {r?.fork && <i className="gh-tag">포크</i>}
-                        {r?.archived && <i className="gh-tag">보관됨</i>}
-                        {r && <time className="gh-when">{when(r.pushed)}</time>}
-                      </span>
-                      {(r ? r.desc : it.full) && <span className="gh-desc">{r ? r.desc : it.full}</span>}
-                    </button>
-                  </li>
-                );
-              })}
-              {items.length === 0 &&
-                // 목록을 못 읽은 까닭은 위 안내에 있으니, 찾는 글이 없으면 빈 줄을 덧붙이지 않는다
-                (repos?.problem && !q.trim() ? null : repos ? (
-                  <li className="qo-none">
-                    {q.trim() ? "맞는 저장소가 없어요. 주소(https://github.com/owner/이름)나 owner/이름을 넣어도 돼요" : "보이는 저장소가 없어요. 주소나 owner/이름을 넣어 주세요"}
-                  </li>
-                ) : (
-                  <li className="qo-none">
-                    <Loading text="내 저장소 목록을 읽는 중…" />
-                  </li>
-                ))}
-            </ul>
-          </>
         )}
-        {error && <p className="gh-note gh-err">{error}</p>}
-        <footer className="gh-foot">
-          <span className="gh-where" title={parent ? `${parent}/${chosen?.name ?? ""}` : undefined}>
-            <Folder size={14} />
-            <span>받을 곳</span>
-            {/* 길면 앞쪽을 줄인다 (rtl). 경로 글자 차례는 bdi가 지킨다 */}
-            <code>
-              <bdi dir="ltr">
-                {parent ? tilde(parent) : "…"}/{busy ? busy.name : (chosen?.name ?? "")}
-              </bdi>
-            </code>
-          </span>
-          {!busy && (
-            <button type="button" className="pill" onClick={() => void changeParent()} title="받을 폴더를 바꿔요. 그 안에 저장소 이름으로 폴더가 생겨요">
-              바꾸기
-            </button>
+        {/* 연결은 됐는데 목록을 못 읽었을 때 (네트워크 같은). 연결이 안 된 까닭은 위 칸이 말한다 */}
+        {repos?.problem && gh.st && !needConnect && (
+          <div className="gh-note">
+            <p>{repos.problem}</p>
+          </div>
+        )}
+        {/* 연결이 안 돼 보여 줄 것이 없으면 위의 연결 칸만 */}
+        {!(repos?.problem && !q.trim() && !items.length) && (
+        <div className="gh-body">
+          <div className={`gh-list${busy ? " off" : ""}`} role="listbox" aria-label="저장소" ref={list}>
+            {items.map((it, i) => (
+              <Fragment key={it.key}>
+                {it.from !== items[i - 1]?.from && <p className="gh-from">{it.from}</p>}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === sel}
+                  data-i={i}
+                  className={i === sel ? "on" : ""}
+                  disabled={!!busy}
+                  onClick={() => {
+                    setSel(i);
+                    input.current?.focus();
+                  }}
+                  onDoubleClick={() => void go(it)}
+                >
+                  <span className="gh-name">{marked(it.name, it.full.length - it.name.length, it.hits)}</span>
+                  {pathOf(it) && (
+                    <span className="gh-here" role="img" aria-label="이 맥에 있음" title={tilde(pathOf(it)!)}>
+                      <Folder size={14} />
+                    </span>
+                  )}
+                </button>
+              </Fragment>
+            ))}
+            {items.length === 0 &&
+              // 목록을 못 읽은 까닭은 위 안내에 있으니, 찾는 글이 없으면 빈 줄을 덧붙이지 않는다
+              (repos?.problem && !q.trim() ? null : repos ? (
+                <p className="qo-none">{q.trim() ? "맞는 저장소가 없어요. 주소나 owner/이름을 넣어도 돼요" : "보이는 저장소가 없어요. 주소나 owner/이름을 넣어 주세요"}</p>
+              ) : (
+                <div className="qo-none">
+                  <Loading text="읽는 중…" />
+                </div>
+              ))}
+          </div>
+          {chosen && (
+            <section className="gh-one" aria-label="고른 저장소">
+              <h2>{chosen.name}</h2>
+              <p className="gh-meta">
+                {r?.private && (
+                  <span role="img" aria-label="비공개" title="비공개">
+                    <Lock size={13} />
+                  </span>
+                )}
+                {[chosen.from, r && when(r.pushed), r?.fork && "포크", r?.archived && "보관됨"].filter(Boolean).join(" · ")}
+              </p>
+              {r?.desc && <p className="gh-desc">{r.desc}</p>}
+              <span className="grow" />
+              {error && (
+                <p className="gh-err" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="gh-spot" title={mine ?? (parent ? `${parent}/${chosen.name}` : undefined)}>
+                <div>
+                  <Folder size={15} />
+                  <span className="gh-path">{spot ? tilde(spot) : "…"}</span>
+                  {!busy && !mine && (
+                    <button type="button" onClick={() => void changeParent()} title="받을 폴더를 바꿔요">
+                      바꾸기
+                    </button>
+                  )}
+                </div>
+                <div className="in">
+                  <Folder size={15} />
+                  <span className="gh-path">{mine ? base(mine) : chosen.name}</span>
+                </div>
+              </div>
+              <div className="gh-go" aria-live="polite">
+                {busy ? (
+                  <>
+                    <span className="gh-bar" role="progressbar" aria-label={busy.step?.label ?? "GitHub에 붙는 중"} aria-valuenow={pct}>
+                      <i style={{ width: `${pct}%` }} />
+                    </span>
+                    <span className="gh-pct">{pct}%</span>
+                    <button type="button" className="pill" onClick={() => void call("github_clone_cancel")}>
+                      그만두기
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="pill dark" disabled={!parent} onClick={() => void go(chosen)}>
+                    {mine ? "열기" : "받기"}
+                  </button>
+                )}
+              </div>
+            </section>
           )}
-          <span className="confirm-btns">
-            {busy ? (
-              <button type="button" className="pill" onClick={() => void call("github_clone_cancel")}>
-                그만두기
-              </button>
-            ) : (
-              <>
-                <button type="button" className="pill dark" disabled={!chosen || !parent} onClick={() => void clone(chosen)}>
-                  받기
-                </button>
-                <button type="button" className="pill" onClick={onClose}>
-                  닫기
-                </button>
-              </>
-            )}
-          </span>
-        </footer>
+        </div>
+        )}
       </div>
     </div>
   );
