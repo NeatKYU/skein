@@ -266,7 +266,7 @@ function GithubConnect(props: { gh: GhState; onChanged: () => void }) {
 }
 
 /**
- * 프로젝트 추가 창 (2026-12-14 「context menu처럼 말고 모달에서 어떤걸로 할지 선택하게」): 아이콘 줄 + 로 뜬다.
+ * 프로젝트 추가 창 (2026-12-14 「context menu처럼 말고 모달에서 어떤걸로 할지 선택하게」): 도크의 프로젝트 추가 단추로 뜬다.
  * 처음엔 고르기(이 맥의 폴더 / GitHub) + GitHub 연결 칸, GitHub를 고르면 같은 자리에서 저장소 목록으로 바뀌고 ‹ 로 돌아온다.
  * 설정 → 프로젝트의 「GitHub에서…」는 목록부터 연다 (step = "github")
  */

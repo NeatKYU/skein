@@ -319,7 +319,7 @@ type PanelProps = {
   errors: Record<string, string>;
   /** 지금 탭이 이 터미널 자리다 (그 줄을 칠한다) */
   shellOn: string | null;
-  /** 사용자가 더한 프로젝트 (저장소 맨 위 폴더, 아이콘 줄의 + 로 더한다). 에이전트가 없어도 목록에 폴더로 보인다 */
+  /** 사용자가 더한 프로젝트 (저장소 맨 위 폴더, 도크의 프로젝트 추가 단추로 더한다). 에이전트가 없어도 목록에 폴더로 보인다 */
   projects: string[];
   /** 더한 프로젝트를 목록에서 뺀다 (폴더는 그대로) */
   onRemoveProject: (root: string) => void;
@@ -539,7 +539,7 @@ export function AgentsPanel(props: PanelProps) {
           setGroupMenu(null);
         }}
       >
-        {groupNames.length === 0 && <p className="notice">에이전트가 없어요. 위의 + 로 새 에이전트를 띄우거나 프로젝트를 더해요</p>}
+        {groupNames.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 에이전트를 띄우거나 왼쪽 위에서 프로젝트를 더해요</p>}
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;

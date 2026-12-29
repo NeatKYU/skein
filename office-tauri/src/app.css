@@ -575,7 +575,16 @@ svg { flex: 0 0 auto; }
 .tr.ch-D .tr-name { text-decoration: line-through; }
 
 /* ── 탭 ── */
-.tabs { display: flex; align-items: center; gap: 5px; padding: 0 0 6px; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
+.tabbar { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; padding: 0 0 6px; }
+/* 넘치면 옆으로 미는 칸이라 칸 밖의 그림자는 잘린다: 고른 탭의 그림자가 번질 여백을 안에 두고 같은 만큼 margin으로 되돌린다
+   (2026-12-29 「상단 탭에 이상한 그림자가 생겼는데」: 폭이 탭에 딱 맞아 오른쪽 · 아래가 네모나게 잘렸다).
+   아래는 가운데 카드가 덮고, 오른쪽은 + 앞에서 흐려진다 (탭이 넘칠 때 잘린 탭도 같이) */
+.tabs {
+  display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; min-width: 0;
+  padding: 6px 12px 18px; margin: -6px -12px -18px;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 12px); mask-image: linear-gradient(to left, transparent, #000 12px);
+}
+.tabs:empty { display: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   display: flex; align-items: center; flex: 0 0 auto; max-width: 260px; height: 32px; padding: 0 4px 0 11px; border-radius: 10px;
@@ -607,6 +616,13 @@ svg { flex: 0 0 auto; }
 /* 고정한 탭 (탭 메뉴 「탭 고정」): × 자리에 압정, 누르면 고정을 푼다 */
 .tab-x.tab-pin { opacity: 0.7; }
 .tab-x.tab-pin:hover { opacity: 1; }
+/* 탭 줄 끝의 + (홈 폴더에서 새 터미널 · 새 에이전트) */
+.tab-add {
+  display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--muted); cursor: pointer; transition: background-color 0.12s, color 0.12s;
+}
+.tab-add:hover { background: var(--tab-hover); color: var(--text); }
+.tab-add.on { background: var(--brand-soft); color: var(--brand-ink); }
 .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
 
 .stage { position: relative; flex: 1; min-height: 0; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
@@ -1218,7 +1234,7 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .crash pre { max-width: 100%; padding: 14px; border-radius: 12px; background: var(--surface); color: var(--danger); font: 12px/1.5 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .crash .btn { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; }
 
-/* + 메뉴 (도크의 + 단추) */
+/* + 메뉴 (탭 줄 · 목록의 프로젝트 묶음 + 단추) */
 .add-menu { min-width: 240px; }
 .menu-note { display: block; padding: 6px 10px 4px; color: var(--muted); font-size: 11.5px; }
 /* + 로 연 터미널 탭 */

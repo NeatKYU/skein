@@ -48,6 +48,7 @@ import {
   TodoIcon,
   PanelLeft,
   Pin,
+  FolderPlus,
   Plus,
   Power,
   Reopen,
@@ -185,6 +186,9 @@ function useActivities(watch: string[], agents: Agent[]): Record<string, Activit
   return found;
 }
 
+/** + 메뉴가 띄울 폴더가 홈이라는 표시 (`addFolder`) */
+const HOME = "~";
+
 export default function App() {
   const [office, setOffice] = useState<Office | null>(null);
   const [theme, setTheme] = useState<Theme>(() => saved("ggl.theme", ["light", "dark"] as const, "light"));
@@ -251,12 +255,12 @@ export default function App() {
   const closedTabs = useRef<{ tab: Tab; at: number; pinned: boolean; line?: number }[]>([]);
   /** 닫기 직전에 읽어 둔 파일 탭의 커서 줄 (편집기가 탭을 지운 뒤에 `removeTab`이 불려서 미리 읽는다) */
   const closingLine = useRef(new Map<string, number>());
-  /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
+  /** 프로젝트 추가 창 (도크의 프로젝트 추가 단추: 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
    * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
   const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
   /** 깃 그래프 비교 칸의 AI 단추: 그 에이전트 대화창 입력칸에 붙일 글 */
   const [paste, setPaste] = useState<{ id: string; text: string; n: number } | null>(null);
-  /** 에이전트 목록의 프로젝트 + 로 연 메뉴면 그 폴더에서 띄운다 (탭 줄 + 는 null = 보고 있는 곳) */
+  /** + 메뉴가 띄울 폴더: 에이전트 목록의 프로젝트 + 면 그 폴더, 탭 줄 + 면 홈(`HOME`), ⌘T는 null = 보고 있는 곳 */
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const ws = useRef<WorkspaceHandle>(null);
@@ -1069,15 +1073,19 @@ export default function App() {
   const activeAgent = activeTab?.kind === "agent" ? (agents.find((a) => a.lead.id === activeTab.id) ?? null) : null;
   const pane = activeAgent?.lead.pane;
 
-  // ── 탭 줄의 +: 폴더는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
+  // ── 탭 줄의 + 는 늘 홈 폴더 (2026-12-29), ⌘T는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
   //    새 터미널과 새 에이전트는 Skein의 키퍼(keep.rs)에 띄운다 (Skein을 꺼도 계속 돈다). 에이전트는 그 탭을 연다. ──
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
+  /** + 메뉴에서 고르면 띄울 폴더 (null = 홈: Rust의 `new_tab`이 홈으로 바꾼다) */
+  const addCwd = addFolder === HOME ? null : (addFolder ?? newTabCwd);
+  /** 탭 줄 + 자리에 메뉴가 열렸다 (+ 를 누르거나 ⌘T. 아니면 목록의 프로젝트 묶음 +) */
+  const tabAddOn = !!addMenu && (addFolder === HOME || !addFolder);
   /** 키퍼의 셸 자리를 탭으로 연다 (이미 열려 있으면 그 탭으로) */
-  const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
+  const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${cwd ? shellName(cwd) : "~"} · 터미널` });
   /** `at`: 이 폴더에서 (빈 화면 시작 화면의 폴더 줄) */
   const newTab = async (agent: string | null, at?: string) => {
     setAddMenu(null);
-    const cwd = at ?? addFolder ?? newTabCwd;
+    const cwd = at ?? addCwd;
     if (!agent) {
       // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
       try {
@@ -1116,19 +1124,11 @@ export default function App() {
       <PanelLeft size={17} />
     </button>
   );
-  // + = 새 터미널 · 새 에이전트 메뉴(⌘T), 맨 아래에 프로젝트 추가 (시안: 「새 에이전트 · 터미널 · 프로젝트」). 탭 줄의 + 는 뺐다
-  const plusBtn = (
-    <ActButton
-      on={!!addMenu && !addFolder}
-      label={`새 터미널 · 새 에이전트 · 프로젝트 추가${hint("newTab")}`}
-      btnRef={addButton}
-      addMenu
-      onClick={(e) => {
-        setAddFolder(null);
-        setAddMenu(addMenu && !addFolder ? null : (e.currentTarget as HTMLElement).getBoundingClientRect());
-      }}
-    >
-      <Plus size={19} />
+  // 프로젝트 추가: 메뉴 없이 바로 프로젝트 추가 창 (2026-12-29 「왼쪽 메뉴의 + 버튼은 프로젝트 추가만, 아이콘도 프로젝트 추가 아이콘으로,
+  // 컨텍스트 메뉴 없이 바로」). 새 터미널 · 새 에이전트는 탭 줄의 + 와 ⌘T, 목록의 프로젝트 묶음 +
+  const projectBtn = (
+    <ActButton label="프로젝트 추가" onClick={() => setAdding({ step: "choose", then: view === "files" ? setRoot : undefined })}>
+      <FolderPlus size={18} />
     </ActButton>
   );
   // 가운데에 여는 화면은 모두 메뉴 하나에 (2026-12-23 「메뉴가 많아져서 개편」 → 캔버스 「왼쪽 메뉴 (12-23)」 시안 3 + 「메뉴 아이콘을 하나 추가해줘 접는 아이콘 왼편에」).
@@ -1190,8 +1190,8 @@ export default function App() {
             { id: "search", title: `파일 내용 찾기${hint("findFiles")}`, label: (<><TextSearch size={14} /><span className="sl-txt">찾기</span></>) },
           ]}
         />
-        {/* + = 새 터미널 · 새 에이전트 · 프로젝트 추가. 탭 칸 오른쪽에 따로 떨어진 단추로 (2026-12-16 「+ 버튼도 찾기 버튼 오른쪽에, 따로 동떨어져 있도록」) */}
-        {plusBtn}
+        {/* 프로젝트 추가. 탭 칸 오른쪽에 따로 떨어진 단추로 (2026-12-16 「+ 버튼도 찾기 버튼 오른쪽에, 따로 동떨어져 있도록」) */}
+        {projectBtn}
       </div>
     </div>
   );
@@ -1280,7 +1280,7 @@ export default function App() {
               notes={noteRoots.has(root)}
             />
           ) : (
-            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 + 로 프로젝트를 더해요</p>
+            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 「프로젝트 추가」로 더해요</p>
           )}
               </>
             )}
@@ -1311,13 +1311,13 @@ export default function App() {
             {logo}
             {menuDot}
           </button>
-          {plusBtn}
+          {projectBtn}
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
         </nav>
       )}
 
       <main className="main">
-        {(tabs.length > 0 || dropTab) && (
+        <div className="tabbar">
         <div className="tabs" role="tablist" aria-label="열린 탭">
           {tabs.map((t) => {
             const f = flags[t.key];
@@ -1386,7 +1386,25 @@ export default function App() {
           {/* 고른 탭이 없으면 새 탭은 맨 끝에 붙는다 */}
           {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
         </div>
-        )}
+        {/* 마지막 탭 바로 뒤의 + = 홈 폴더(~)에서 새 터미널 · 새 에이전트 (2026-12-29 「상단의 탭 오른쪽에도 + 버튼, 열리는 위치는 ~」).
+            탭 줄 밖에 둬서 탭이 많아 밀려도 오른쪽 끝에 남고, 탭이 하나도 없어도 보인다 (도크의 + 가 프로젝트 추가가 되어 여는 곳이 여기뿐이다).
+            ⌘T도 여기에 메뉴를 편다 */}
+        <button
+          type="button"
+          ref={addButton}
+          className={`tab-add${tabAddOn ? " on" : ""}`}
+          title="홈 폴더에서 새 터미널 · 새 에이전트"
+          aria-label="홈 폴더에서 새 터미널 · 새 에이전트"
+          aria-haspopup="menu"
+          aria-expanded={tabAddOn}
+          onClick={(e) => {
+            setAddFolder(HOME);
+            setAddMenu(tabAddOn ? null : e.currentTarget.getBoundingClientRect());
+          }}
+        >
+          <Plus size={16} />
+        </button>
+        </div>
         {tabMenu && tabs.some((t) => t.key === tabMenu.key) && (
           <TabMenu
             tab={tabs.find((t) => t.key === tabMenu.key)!}
@@ -1411,16 +1429,13 @@ export default function App() {
         {addMenu && (
           <AddMenu
             at={addMenu}
-            folder={addFolder ?? newTabCwd}
+            folder={addCwd}
+            fromLeft={tabAddOn}
             onPick={newTab}
             onMore={() => {
               setAddMenu(null);
               showSettingsSection("agents");
               openSettings();
-            }}
-            onProject={() => {
-              setAddMenu(null);
-              setAdding({ step: "choose", then: view === "files" ? setRoot : undefined });
             }}
             onClose={() => setAddMenu(null)}
           />
@@ -1616,15 +1631,10 @@ function ActButton(props: {
   label: string;
   onClick: (e: React.MouseEvent) => void;
   children: React.ReactNode;
-  btnRef?: React.Ref<HTMLButtonElement>;
-  /** + 메뉴를 여는 단추 (메뉴 바깥 누르기로 치지 않는다) */
-  addMenu?: boolean;
 }) {
   return (
     <button
       type="button"
-      ref={props.btnRef}
-      data-add-menu={props.addMenu ? "" : undefined}
       className={`act${props.on ? " on" : ""}`}
       onClick={props.onClick}
       title={props.label}
@@ -1678,15 +1688,16 @@ function DockMenu({ at, places, now, onUnfold, onClose }: { at: DOMRect; places:
   );
 }
 
-/** 탭 줄 + 메뉴: 새 터미널, 새 에이전트 (모두 키퍼에) */
+/** + 메뉴 (탭 줄 · 목록의 프로젝트 묶음 +, ⌘T): 새 터미널, 새 에이전트 (모두 키퍼에) */
 function AddMenu(props: {
   at: DOMRect;
+  /** 띄울 폴더 (null = 홈) */
   folder: string | null;
+  /** 단추 왼쪽 끝에 맞춰 오른쪽으로 편다 (탭 줄의 +. 나머지는 단추 오른쪽 끝에 맞춘다) */
+  fromLeft?: boolean;
   onPick: (agent: string | null) => void;
   /** 설정 → 에이전트 열기 */
   onMore: () => void;
-  /** 프로젝트 추가 창 (도크의 + 에서 열 때) */
-  onProject?: () => void;
   onClose: () => void;
 }) {
   const s = useSettings();
@@ -1716,8 +1727,9 @@ function AddMenu(props: {
     const below = props.at.bottom + 4;
     setTop(below + h > window.innerHeight - 8 ? Math.max(8, props.at.top - 4 - h) : below);
   }, [props.at]);
+  const left = Math.max(8, props.fromLeft ? Math.min(props.at.left, window.innerWidth - 248) : props.at.right - 240);
   return (
-    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }} onKeyDown={menuArrows(box)}>
+    <div className="menu add-menu" role="menu" ref={box} style={{ top, left }} onKeyDown={menuArrows(box)}>
       <span className="menu-note">{where}에서 열어요</span>
       <button
         type="button"
@@ -1741,11 +1753,6 @@ function AddMenu(props: {
         </button>
       ))}
       <hr />
-      {props.onProject && (
-        <button type="button" role="menuitem" onClick={props.onProject} title="이 맥의 폴더나 GitHub 저장소를 프로젝트로 더해요">
-          <Plus size={14} /> 프로젝트 추가…
-        </button>
-      )}
       <button type="button" role="menuitem" className="menu-more" onClick={props.onMore}>
         에이전트 고르기·더하기…
       </button>

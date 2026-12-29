@@ -531,7 +531,7 @@ export default function SettingsView(props: Props) {
         {
           key: "list",
           title: "쓸 에이전트",
-          desc: "왼쪽 위 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
+          desc: "탭 줄의 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
           words: `copilot gemini cursor opencode amp droid grok qwen kimi kilo cline devin kiro antigravity hermes qoder letta pi omp mastracode maki muse 설치 목록 ${OPTION_WORDS}`,
           node: (
             <button type="button" className="set-btn" onClick={() => void loadCatalog(true, true)} disabled={catalog.loading}>
@@ -601,7 +601,7 @@ export default function SettingsView(props: Props) {
         {
           key: "p-add",
           title: "프로젝트 추가",
-          desc: "폴더 고르기 창에서 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 위 + 메뉴의 「프로젝트 추가…」와 같아요",
+          desc: "폴더 고르기 창에서 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 위 「프로젝트 추가」 단추와 같아요",
           words: "더하기 연결 폴더 저장소 github 깃허브 클론 clone 받기 가져오기",
           node: (
             <>
