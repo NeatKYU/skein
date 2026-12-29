@@ -1,7 +1,7 @@
 // 상태 줄의 Claude 계정 (ccsw, herdr의 claude-account 플러그인 대신). 지금 계정과 주간 사용량을 보이고,
 // 누르면 계정 창: 계정마다 사용량 막대와 바꾸기. 창을 열면 뒤에서 사용량을 새로 확인한다 (ccsw usage, 30초 안에 본 계정은 건너뛴다).
 // 바꾸면 떠 있는 Claude는 끄지 않고 다음 요청부터 새 계정을 쓴다 (ccsw use).
-// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고, `checkUsage`).
+// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 보고 (창을 열지 않고, `checkUsage`), 마지막으로 본 지 30분이 지나면 저절로 새로 본다.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useShowBusy } from "./agents";
 import { call } from "./bridge";
@@ -20,8 +20,16 @@ const useAccounts = () =>
     (f) => (listeners.add(f), () => void listeners.delete(f)),
     () => accounts,
   );
+/** 저절로 새로 보는 간격 (2026-12-29 「내가 누르지 않으면 안됨 30분마다 자동 업데이트」).
+ *  한 번에 1초 · 7.5MB쯤인 `ccsw`가 떴다 사라지고, 그 사이에는 타이머 하나만 남는다 */
+const AUTO_MS = 30 * 60_000;
+/** 마지막으로 확인을 시작한 시각. 실패하면 `fetched_at`이 그대로라 이것도 봐야 곧바로 다시 묻지 않는다 */
+let tried = 0;
 /** 사용량을 새로 본다 (`ccsw usage --quiet`, 네트워크라 몇 초) */
-export const checkUsage = () => call<Account[]>("account_usage").then(setAccounts);
+export const checkUsage = () => {
+  tried = Date.now();
+  return call<Account[]>("account_usage").then(setAccounts);
+};
 
 /** 리셋까지 남은 시간 ("5일 7시간", "3시간 12분", "40분"). 지났거나 모르면 빈 글 */
 function untilReset(iso: string | null, now: number): string {
@@ -81,15 +89,37 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
   };
 
   // 상태 줄의 새로고침 단추: 창을 열지 않고 사용량만 새로 본다 (2026-12-10 「계속 새로고침 안 하면 똑같은데」).
-  // 상태 줄 글은 ccsw가 남긴 파일이라, 창을 열거나 이 단추를 눌러야 새 값이 된다.
-  const refresh = () => {
+  // 상태 줄 글은 ccsw가 남긴 파일이라 새로 물어야 새 값이 된다. `quiet` = 저절로 볼 때: 못 봤어도 알리지 않는다 (30분 뒤에 다시 본다)
+  const refresh = (quiet = false) => {
     if (checking) return;
     setError(null);
     setChecking(true);
     checkUsage()
-      .catch((e) => say(`사용량을 확인하지 못했어요: ${e}`))
+      .catch((e) => quiet || say(`사용량을 확인하지 못했어요: ${e}`))
       .finally(() => setChecking(false));
   };
+  // 마지막으로 본 지 30분이 지나면 저절로 새로 본다. 손으로 보거나 계정 창을 열면 그때부터 다시 30분.
+  // 맥이 자는 동안에는 타이머가 멈추니 창이 앞으로 오거나 다시 보일 때도 지났는지 본다
+  const seen = (list?.find((a) => a.current)?.usage?.fetched_at ?? 0) * 1000;
+  const has = !!list?.length;
+  useEffect(() => {
+    if (!has || checking) return;
+    let timer: number | undefined;
+    const wait = () => {
+      window.clearTimeout(timer);
+      const left = Math.max(seen, tried) + AUTO_MS - Date.now();
+      if (left <= 0) refresh(true);
+      else timer = window.setTimeout(wait, Math.min(left, AUTO_MS));
+    };
+    wait();
+    window.addEventListener("focus", wait);
+    document.addEventListener("visibilitychange", wait);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", wait);
+      document.removeEventListener("visibilitychange", wait);
+    };
+  }, [has, seen, checking]);
   const spinning = useShowBusy(checking);
 
   // 상태 줄 단추 위에 연다 (오른쪽 끝이 화면을 넘으면 왼쪽으로)
@@ -157,7 +187,7 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
       <button
         type="button"
         className="sb-item sb-refresh"
-        onClick={refresh}
+        onClick={() => refresh()}
         disabled={spinning}
         title={spinning ? "사용량 확인 중…" : `사용량 새로 보기 (지금 값: ${(cur?.usage && ago(cur.usage.fetched_at, now)) || "방금"} 확인)`}
         aria-label="사용량 새로 보기"
@@ -169,7 +199,7 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
         <div className="acct" ref={box} style={pos} role="dialog" aria-label="Claude 계정">
           <div className="acct-head">
             <b>Claude 계정</b>
-            <span className="acct-check">{checking ? <><Spinner size={12} /> 사용량 확인 중…</> : "사용량은 창을 열 때 새로 봐요"}</span>
+            <span className="acct-check">{checking ? <><Spinner size={12} /> 사용량 확인 중…</> : "사용량은 30분마다 새로 봐요"}</span>
           </div>
           <ul className="acct-list">
             {list.map((a) => {
