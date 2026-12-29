@@ -25,6 +25,8 @@ type Props = {
   dark: boolean;
   /** 이 자리에서 난 오류 (끄기에 실패) */
   error?: string;
+  /** 다시 켜는 중 (`다시 켜기`): 끝나면 대화창이 새 자리에 다시 붙는다 */
+  restarting: boolean;
   /** 바뀌면 대화창에 포커스 (옆 패널·탭 줄에서 이 탭을 연 것, App.tsx의 `focusTerm`) */
   focusKey: number;
   /** 대화창의 파일 경로를 ⌘+클릭했다 */
@@ -83,6 +85,7 @@ export default function AgentTab(props: Props) {
               pane={pane}
               dark={props.dark}
               alive={!!lead}
+              restarting={props.restarting}
               focusKey={props.focusKey}
               onOpenFile={props.onOpenFile}
               roots={props.roots}

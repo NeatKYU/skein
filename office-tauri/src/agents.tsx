@@ -23,6 +23,7 @@ import {
   Plug,
   Plus,
   Power,
+  Refresh,
   Sparkles,
   Terminal,
   Spinner,
@@ -316,6 +317,10 @@ type PanelProps = {
   /** 키퍼의 셸 자리를 탭으로 연다 */
   onOpenShell: (s: Shell) => void;
   ending: string[];
+  /** 같은 대화로 다시 켠다 (불어난 메모리를 돌려받는다) */
+  onRestart: (pane: string) => void;
+  /** 다시 켜는 중인 자리들 */
+  restarting: string[];
   errors: Record<string, string>;
   /** 지금 탭이 이 터미널 자리다 (그 줄을 칠한다) */
   shellOn: string | null;
@@ -904,6 +909,7 @@ function AgentRows(props: RowsProps) {
             )}
           </span>
           {pane && ending.includes(pane) && <span className="row-note">종료하는 중…</span>}
+          {pane && props.restarting.includes(pane) && <span className="row-note">다시 켜는 중…</span>}
         </button>
         {pane && <MoreButton {...props} desk={lead} />}
       </div>
@@ -1053,35 +1059,66 @@ function GroupMenu(
   );
 }
 
-/** 지금 상태에서 종료하면 무엇이 멈추는지 한 줄 (`EndAsk`). 멈출 것이 없으면 묻기만 한다 */
-function endEffect({ lead: d, helpers }: Agent): string {
+/** 지금 상태에서 끄면(종료 · 다시 켜기) 무엇이 멈추는지 한 줄. 멈출 것이 없으면 null */
+function stops({ lead: d, helpers }: Agent, verb: string): string | null {
   const busy = helpers.filter((h) => h.status === "working").length;
-  if (d.status === "working") return "종료하면 하던 일이 멈춰요";
-  if (d.status === "blocked") return "종료하면 허락을 기다리던 일이 멈춰요";
+  if (d.status === "working") return `${verb} 하던 일이 멈춰요`;
+  if (d.status === "blocked") return `${verb} 허락을 기다리던 일이 멈춰요`;
   if (busy) return `일하는 팀원 ${busy}명도 같이 멈춰요`;
   if (d.bg) return `뒤에서 도는 일 ${d.bg}개도 같이 꺼져요`;
-  if (d.status === "done") return "아직 안 읽은 보고가 있어요";
-  return "종료할까요?";
+  return null;
 }
 
+/** 다시 켤 수 있나: 이어 갈 대화가 있는 Claude · Codex (다른 에이전트는 대화 번호를 몰라서 새 대화가 된다) */
+const canRestart = (d: Desk) => !!d.pane && !!d.session && (d.kind === "claude" || d.kind === "codex");
+
 /**
- * 「에이전트 종료」를 누르면 화면 가운데 카드로 한 번 더 묻는다. 목록 줄 · 탭의 메뉴가 같이 쓴다.
+ * 메뉴의 「다시 켜기」 줄 (목록 줄 · 탭의 메뉴가 같이 쓴다, 2026-12-29): 대화는 그대로 두고 에이전트만 껐다 켠다.
+ * 오래 켜 둔 Claude는 /clear해도 메모리를 돌려주지 않아서, 오른쪽에 지금 쓰는 메모리를 적는다.
+ * 멈출 일이 없으면 바로, 있으면 종료처럼 한 번 묻는다 (`onAsk`)
+ */
+export function RestartItem(props: { of: Agent; busy: boolean; onRestart: () => void; onAsk: () => void }) {
+  const d = props.of.lead;
+  if (!canRestart(d)) return null;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={props.busy}
+      onClick={stops(props.of, "") ? props.onAsk : props.onRestart}
+      title="대화는 그대로 이어져요. 오래 켜 둬서 늘어난 메모리가 줄어요"
+    >
+      <Refresh size={14} /> 다시 켜기
+      {d.mem_mb != null && <span className="menu-key">{mb(d.mem_mb)}</span>}
+    </button>
+  );
+}
+
+/** 무엇을 묻는 중인가: 종료 · 다시 켜기 */
+export type Asking = "end" | "restart" | null;
+
+/**
+ * 「에이전트 종료」를 누르면 화면 가운데 카드로 한 번 더 묻는다. 목록 줄 · 탭의 메뉴가 같이 쓴다. 일하는 중에 「다시 켜기」를 눌러도 (`restart`).
  * 그림은 목록 줄과 같은 상태 링을 크게, 글은 지금 상태에서 멈추는 것 한 줄 (2026-12-21 「종료, 취소로 나오게 해주고 모달좀 지금 상태에
  * 맞게」 → 2026-12-22 「새 모양이 마음에 안들어」: 메뉴 자리의 작은 칸에 상태 글과 다시 여는 명령까지 적던 것을 시안 A로)
  */
-export function EndAsk(props: { of: Agent; box: React.Ref<HTMLDivElement>; onEnd: () => void; onClose: () => void }) {
-  const { of } = props;
+export function EndAsk(props: { of: Agent; restart?: boolean; box: React.Ref<HTMLDivElement>; onYes: () => void; onClose: () => void }) {
+  const { of, restart } = props;
+  // 다시 켜기를 묻는 사이 일이 끝났으면 멈출 것이 없다
+  const sub = restart
+    ? (stops(of, "다시 켜면") ?? "대화는 그대로 이어져요")
+    : (stops(of, "종료하면") ?? (of.lead.status === "done" ? "아직 안 읽은 보고가 있어요" : "종료할까요?"));
   return (
     <AskCard
       box={props.box}
       icon={<RowMark big kind={of.lead.kind} status={of.lead.status} bg={inBackground(of.lead)} />}
       title={of.lead.title}
-      sub={endEffect(of)}
+      sub={sub}
       onClose={props.onClose}
     >
       <div className="ask-btns">
-        <button type="button" className="danger" onClick={props.onEnd} autoFocus>
-          종료
+        <button type="button" className="danger" onClick={props.onYes} autoFocus>
+          {restart ? "다시 켜기" : "종료"}
         </button>
         <button type="button" onClick={props.onClose}>
           취소
@@ -1097,7 +1134,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
   // 메뉴를 연 뒤에 바뀐 상태도 따라간다 (`desk`는 메뉴를 열 때의 것)
   const agent = props.agents.find((a) => a.lead.id === props.desk.id) ?? { lead: props.desk, helpers: [], doneHelpers: 0 };
   const desk = agent.lead;
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Asking>(null);
   // 같은 … 단추를 다시 누르면 단추가 닫는다
   const { box, pos } = useMenuBox(at, ".row-more.open", onClose, [asking]);
   const pane = desk.pane!;
@@ -1107,10 +1144,12 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
     f();
   };
 
-  if (asking) return <EndAsk of={agent} box={box} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />;
+  const restart = run(() => props.onRestart(pane));
+  if (asking) return <EndAsk of={agent} restart={asking === "restart"} box={box} onYes={asking === "restart" ? restart : run(() => props.onEnd(pane))} onClose={onClose} />;
   return (
     <div className="menu" role="menu" ref={box} style={pos} aria-label={`${desk.title} 메뉴`}>
-      <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+      <RestartItem of={agent} busy={props.restarting.includes(pane)} onRestart={restart} onAsk={() => setAsking("restart")} />
+      <button type="button" role="menuitem" className="danger" onClick={() => setAsking("end")}>
         <Power size={14} /> 에이전트 종료
       </button>
     </div>

@@ -710,6 +710,8 @@ function mockDiscard(args?: Record<string, unknown>) {
 
 /** 가짜 터미널 입력칸에 쓰던 글 (자리마다) */
 const mockTerm = new Map<string, string>();
+/** 마지막으로 연 대화창 번호 */
+let lastTerm = 0;
 
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
@@ -788,8 +790,15 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     }
     return null as T;
   }
+  // 다시 켜기: 1.5초 뒤 옛 자리의 대화창이 끊기고 끝난다 (그 뒤 대화창이 새 자리에 다시 붙는지 본다)
+  if (cmd === "restart_agent") {
+    await new Promise((r) => setTimeout(r, 1500));
+    mockEmit("term-exit", lastTerm);
+    return null as T;
+  }
   if (cmd === "term_open") {
     const id = args?.id;
+    lastTerm = Number(id);
     window.setTimeout(() => mockEmit("term-output", { id, data: SCREEN }), 50);
     return null as T;
   }

@@ -393,6 +393,20 @@ struct State {
     quiet_until: u64,
     /// 홀더에 마지막으로 맡긴 글 (`Meta`)
     meta_sent: Vec<u8>,
+    /// 다시 켜는 중 (`restart_slot`): 끝나면 `pump`가 이것으로 같은 자리에 다시 띄운다
+    again: Option<Again>,
+    /// 다시 켜서 막 띄운 자리다: 셸이 뜨고 에이전트가 앞에 올 때까지(2초쯤, 길어도 이때까지) 에이전트로 알린다
+    rising: Option<Instant>,
+}
+
+/// 다시 켜기 하나: 무엇으로 다시 띄우고 누구에게 알리나
+struct Again {
+    record: Record,
+    rows: u16,
+    cols: u16,
+    /// 끄는 에이전트의 프로세스 그룹. 다 끝난 뒤에 띄운다 (대화 기록을 끝까지 쓰게)
+    agent: i32,
+    tell: mpsc::Sender<Result<(), String>>,
 }
 
 /// 홀더에 맡겨 두는 자리 정보. 키퍼가 죽거나 바뀐 뒤 새 키퍼가 이것으로 자리를 다시 세운다 (`adopt`).
@@ -490,7 +504,10 @@ impl Slot {
     fn info(&self) -> Info {
         let st = self.state.lock_ok();
         let front = st.front;
-        let busy = front > 0 && front != self.pid;
+        // 다시 켜는 몇 초 동안은 에이전트가 꺼져 있어도 에이전트로 알린다 (목록에서 사라졌다 돌아오지 않게)
+        let again = st.again.is_some() || (!st.agent_seen && st.rising.is_some_and(|until| Instant::now() < until));
+        let ahead = front > 0 && front != self.pid;
+        let busy = again || ahead;
         let cwd = if self.kind != "shell" && busy { self.cwd.clone() } else { self.shell_cwd() };
         Info {
             id: self.id.clone(),
@@ -499,15 +516,16 @@ impl Slot {
             title: st.vt.callbacks().title.clone(),
             started: self.started,
             busy,
-            procs: if busy { group(front) } else { Vec::new() },
+            procs: if ahead { group(front) } else { Vec::new() },
             session: st.session.clone(),
-            status: if busy { st.status.clone() } else { "unknown".into() },
+            // 하던 일을 멈추고 다시 켜는 것을 「끝냈어요」로 알리지 않게 쉼으로
+            status: if again { "idle".into() } else if busy { st.status.clone() } else { "unknown".into() },
             args: self.args.clone(),
-            program: if busy { program(front) } else { None },
+            program: if ahead { program(front) } else { None },
             name: self.name.clone().or_else(|| crate::agents::name_of(&self.kind).map(str::to_string)),
             command: self.command.clone(),
             rules: self.rules.clone(),
-            bg: if busy { st.bg } else { 0 },
+            bg: if busy && !again { st.bg } else { 0 },
         }
     }
 
@@ -523,7 +541,7 @@ impl Slot {
 
     /// 복구할 에이전트인가: 아직 뜨기 전이거나 앞에 떠 있다 (끝나고 셸만 남았으면 아니다)
     fn agent_alive(&self, st: &State) -> bool {
-        self.kind != "shell" && (!st.agent_seen || (st.front > 0 && st.front != self.pid))
+        self.kind != "shell" && (st.again.is_some() || !st.agent_seen || (st.front > 0 && st.front != self.pid))
     }
 
     /// 화면이 바뀌었으면 상태를 다시 매긴다. 바뀌었으면 참.
@@ -1023,6 +1041,7 @@ impl Record {
             cols: default_cols(),
             revive: true,
             unseen: self.unseen,
+            rising: false,
         }
     }
 }
@@ -1334,7 +1353,13 @@ struct SpawnReq {
     /// 복구: 안 읽음이던 자리 (`Record.unseen`)
     #[serde(skip)]
     unseen: bool,
+    /// 다시 켜기 (`State.rising`)
+    #[serde(skip)]
+    rising: bool,
 }
+
+/// 다시 켠 에이전트가 뜨기를 기다리는 한도
+const RISE: Duration = Duration::from_secs(12);
 
 /// 자리 번호를 잡는다: 이미 있거나 다른 요청이 띄우는 중이면 거절. 다 띄우면(또는 실패하면) `Reserved`가 놓는다.
 struct Reserved(String);
@@ -1488,6 +1513,7 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
         let mut st = slot.state.lock_ok();
         st.agent_seen = false;
         st.unseen = req.unseen;
+        st.rising = req.rising.then(|| Instant::now() + RISE);
         let meta = slot.meta(&st);
         slot.send(proto::META, &meta)?;
         st.meta_sent = meta;
@@ -1583,6 +1609,8 @@ fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             offset: 0,
             quiet_until: 0,
             meta_sent: hello.meta.clone(),
+            again: None,
+            rising: None,
         }),
     });
     // 자리에 쓰는 스레드: 홀더에 INPUT으로 보낸다. 자리가 없어지면(마지막 Arc가 사라지면) 줄이 닫혀 끝난다.
@@ -1646,8 +1674,49 @@ fn pump(slot: Arc<Slot>, mut reader: UnixStream) {
         read_records(false).and_then(|list| list.into_iter().find(|r| r.id == slot.id)).map(|r| r.cwd)
     };
     let k = keep();
+    // 다시 켜는 중이면 옛것이 다 끝난 뒤에 자리를 바꾼다. 홀더는 셸이 끝난 뒤에도 2~4초 남아 뒷정리를 하고 마지막에 제 소켓 파일을
+    // 지운다: 그 전에 같은 번호로 띄우면 새 홀더의 소켓을 지워 버린다.
+    let agent = slot.state.lock_ok().again.as_ref().map(|a| a.agent);
+    if let Some(agent) = agent {
+        wait_gone(agent, 8);
+        let until = Instant::now() + Duration::from_secs(8);
+        while hold_sock(&slot.id).exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if RETIRING.load(Ordering::SeqCst) {
+            return;
+        }
+    }
     k.slots.lock_ok().retain(|p| p.id != slot.id);
     *slot.link.lock_ok() = None;
+    let again = slot.state.lock_ok().again.take();
+    if let Some(again) = again {
+        let mut req = again.record.into_req();
+        (req.rows, req.cols, req.rising) = (again.rows, again.cols, true);
+        let back = spawn_slot(req);
+        // 붙은 화면은 새 자리가 선 뒤에 끊는다 (바로 다시 붙을 수 있게)
+        for (_, tx) in std::mem::take(&mut slot.state.lock_ok().clients) {
+            let _ = tx.try_send((EXIT, Vec::new()));
+        }
+        let result = match back {
+            Ok(new) => {
+                // 셸이 다 뜨고 에이전트가 앞에 올 때까지 기다렸다 알린다 (그동안 화면에는 「다시 켜는 중…」)
+                let until = Instant::now() + RISE;
+                while !new.state.lock_ok().agent_seen && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("{} 자리를 다시 켜지 못했어요: {e}", slot.id);
+                record_soon();
+                Err(e)
+            }
+        };
+        k.changed();
+        let _ = again.tell.send(result);
+        return;
+    }
     let (revive, clients) = {
         let mut st = slot.state.lock_ok();
         let revive = (!exited).then(|| slot_record(&slot, &st)).map(|mut r| {
@@ -1698,6 +1767,39 @@ fn kill_slot(slot: &Arc<Slot>) {
             libc::killpg(slot.pid, libc::SIGHUP);
             libc::killpg(slot.pid, libc::SIGCONT);
         }
+    }
+}
+
+/// 다시 켜기: 에이전트를 끄고 같은 자리 번호·같은 대화·같은 옵션으로 다시 띄운다. 다시 뜰 때까지 기다린다 (3~5초).
+/// 오래 켜 둔 Claude는 `/clear`해도 메모리를 돌려주지 않아서 (2026-12-29: 7일 켜 둔 것 335MB, 새로 띄우면 100MB쯤).
+fn restart_slot(slot: &Arc<Slot>) -> Result<(), String> {
+    if !matches!(slot.kind.as_str(), "claude" | "codex") {
+        return Err("Claude와 Codex만 다시 켤 수 있어요".into());
+    }
+    // 남은 셸에서 직접 친 Claude면 지금 대화부터 맞춘다
+    slot.follow_claude();
+    let (tell, told) = mpsc::channel();
+    {
+        let mut st = slot.state.lock_ok();
+        if st.again.is_some() {
+            return Err("이미 다시 켜는 중이에요".into());
+        }
+        if st.front <= 0 || st.front == slot.pid {
+            return Err("에이전트가 떠 있지 않아요".into());
+        }
+        let record = slot_record(slot, &st);
+        if record.session.is_none() {
+            return Err("아직 이어 갈 대화가 없어요".into());
+        }
+        let (rows, cols) = st.vt.screen().size();
+        st.again = Some(Again { record, rows: rows.into(), cols: cols.into(), agent: st.front, tell });
+    }
+    keep().changed();
+    kill_slot(slot);
+    match told.recv_timeout(Duration::from_secs(32)) {
+        Ok(result) => result,
+        Err(mpsc::RecvTimeoutError::Timeout) => Err("에이전트가 아직 안 꺼졌어요. 꺼지면 다시 켜져요".into()),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err("다시 켜는 중에 종료했어요".into()),
     }
 }
 
@@ -1813,7 +1915,10 @@ fn handle(stream: UnixStream) {
             }
             json!({})
         }),
+        "restart" => k.find(id).and_then(|p| restart_slot(&p)).map(|_| json!({})),
         "kill" => k.find(id).map(|p| {
+            // 다시 켜는 중이었으면 그만둔다
+            p.state.lock_ok().again = None;
             kill_slot(&p);
             json!({})
         }),
@@ -2455,6 +2560,11 @@ pub fn seen(id: &str) -> Result<(), String> {
 /// 자리를 닫는다 (셸과 에이전트에 SIGHUP)
 pub fn kill(id: &str) -> Result<(), String> {
     request(json!({ "op": "kill", "id": id }), Duration::from_secs(3)).map(|_| ())
+}
+
+/// 에이전트를 같은 자리·같은 대화로 다시 켠다. 다시 뜰 때까지 기다린다
+pub fn restart(id: &str) -> Result<(), String> {
+    request(json!({ "op": "restart", "id": id }), Duration::from_secs(35)).map(|_| ())
 }
 
 /// 자리가 생기거나 끝나거나 제목·앞 프로그램이 바뀔 때마다 `changed`를 부른다. 연결이 끊기면 돌아온다.
@@ -3360,6 +3470,82 @@ mod tests {
         assert_ne!(back.procs, before.procs, "새 에이전트 프로세스여야 해요");
         assert!(shown.contains("1+1"), "같은 대화가 이어져야 해요");
         assert!(pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "옆 자리는 그대로여야 해요: {pids:?}");
+    }
+
+    /// 다시 켜기: 같은 번호·같은 대화로 새 프로세스가 뜨고, 그동안 목록에서 사라지지 않고, 붙은 화면은 새 자리가 선 뒤에 끊긴다.
+    /// `/clear`만 하고 아무 말도 안 한 대화도 되고, 셸 자리는 거절한다 (`GGL_KEEP_AGENT=codex`면 Codex, `/clear`는 Claude만):
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test restarts_an_agent_in_place -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn restarts_an_agent_in_place() {
+        let cwd = std::env::var("GGL_KEEP_CWD").expect("GGL_KEEP_CWD");
+        let kind = std::env::var("GGL_KEEP_AGENT").unwrap_or_else(|_| "claude".into());
+        test_keep("restart");
+        let started = Instant::now();
+        let mut log = Vec::new();
+        let args: &[&str] = if kind == "codex" { &CODEX_TEST_ARGS } else { &["--model", "haiku"] };
+        let (id, session) = agent_with_a_transcript(&kind, args, &cwd, &mut log, started);
+        let shell = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        let refused = restart(&shell);
+        let find = |id: &str| list().unwrap().into_iter().find(|p| p.id == id);
+        let before = find(&id).unwrap();
+        let (a, _) = attach_and_collect(&id, 33, 101);
+        std::thread::sleep(Duration::from_millis(500));
+        // 다시 켜는 동안 0.1초마다 목록을 본다
+        let done = Arc::new(AtomicBool::new(false));
+        let (d, watched) = (done.clone(), id.clone());
+        let looker = std::thread::spawn(move || {
+            let (mut looks, mut missing) = (0, 0);
+            while !d.load(Ordering::SeqCst) {
+                looks += 1;
+                missing += list().unwrap().iter().all(|p| p.id != watched || !p.busy) as u32;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            (looks, missing)
+        });
+        let t = Instant::now();
+        let result = restart(&id);
+        let took = t.elapsed();
+        let back = wait_status(&id, &["idle"], 40, &mut log, started);
+        done.store(true, Ordering::SeqCst);
+        let (looks, missing) = looker.join().unwrap();
+        drop(a);
+        // 옛 홀더의 뒷정리(4초)가 새 홀더의 소켓을 지우지 않았다
+        std::thread::sleep(Duration::from_secs(5));
+        let sock_stays = hold_sock(&id).exists();
+        let shown = screen(&id, false).unwrap_or_default();
+        let old_gone = before.procs.iter().all(|p| unsafe { libc::kill(*p, 0) } != 0);
+        println!("{}\n다시 켜기 {result:?} {took:?}, 목록 {looks}번 중 빠진 것 {missing}번\n전: {:?}\n뒤: {back:?}\n화면:\n{shown}", log.join("\n"), before.procs);
+        let cleared = (kind == "claude").then(|| {
+            write(&id, "/clear").unwrap();
+            std::thread::sleep(Duration::from_millis(800));
+            write(&id, "\r").unwrap();
+            std::thread::sleep(Duration::from_secs(3));
+            let fresh = find(&id).and_then(|p| p.session);
+            let result = restart(&id);
+            std::thread::sleep(Duration::from_secs(8));
+            (fresh, result, find(&id))
+        });
+        println!("/clear 뒤: {cleared:?}");
+        kill(&id).ok();
+        kill(&shell).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        assert!(refused.is_err(), "셸 자리는 거절해야 해요");
+        result.expect("다시 켜져야 해요");
+        let back = back.expect("같은 번호로 다시 떠야 해요");
+        assert_eq!(back.session.as_deref(), Some(session.as_str()), "같은 대화여야 해요");
+        assert_eq!(back.args, before.args, "같은 옵션이어야 해요");
+        assert!(old_gone && back.procs.iter().all(|p| !before.procs.contains(p)), "새 프로세스여야 해요");
+        assert!(shown.contains("1+1"), "같은 대화가 이어져야 해요");
+        assert!(sock_stays, "새 홀더의 소켓이 남아 있어야 해요");
+        assert!(looks > 10 && missing <= 2, "목록에서 사라지면 안 돼요: {looks}번 중 {missing}번");
+        if let Some((fresh, result, after)) = cleared {
+            result.expect("/clear 뒤에도 다시 켜져야 해요");
+            assert!(fresh.is_some() && fresh.as_deref() != Some(session.as_str()), "/clear는 새 대화예요");
+            let after = after.expect("자리");
+            assert!(after.busy && after.session == fresh, "/clear로 비운 대화 그대로여야 해요: {after:?}");
+        }
     }
 
     /// 키퍼를 띄운 앱이 강제로 꺼져도(SIGKILL) 키퍼·홀더·셸은 그대로 살고 키퍼는 launchd(1) 밑으로 간다.

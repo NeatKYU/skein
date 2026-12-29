@@ -42,7 +42,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
 | 창 | Skein 앱 창만. 에이전트 탭의 대화창, 확인 창, Claude의 고르는 창은 그대로 창 | | |
 | 클라이언트 | 키퍼에 붙어 화면을 그리는 쪽: Skein 앱, 폰 앱, (나중) `skein attach`. 여럿이 동시에 붙을 수 있다 | | |
 | 브리지 | Skein 앱 안에서 폰을 키퍼에 이어 주는 부분. 기본 꺼짐, QR로 등록한 폰만, 종단 간 암호화 | `mobile.rs` | 연결 다리 |
-| 키퍼 프로토콜 | 클라이언트가 `keep.sock`으로 키퍼와 말하는 명령 모음 (`hello`·`list`·`watch`·`attach`·`screen`·`seen`·`spawn`·`kill`·`write`, 판 `VERSION`) | `keep.rs` | |
+| 키퍼 프로토콜 | 클라이언트가 `keep.sock`으로 키퍼와 말하는 명령 모음 (`hello`·`list`·`watch`·`attach`·`screen`·`seen`·`spawn`·`restart`·`kill`·`write`, 판 `VERSION`) | `keep.rs` | |
 | 지켜보기 · 붙기 | 모든 자리의 목록·상태 알림 받기(`watch`) / 자리 하나의 화면 받고 입력 보내기(`attach`) | | |
 | 상태 규칙 | 에이전트 종류마다 화면·제목으로 일함·허락·쉼을 정하는 규칙 | `agent-rules/`, `detect.rs` | 규칙 파일 |
 | 팀장 · 팀원 | 팀원을 부른 에이전트 / Claude가 Task로 띄운 하위 에이전트. 팀원이 없으면 그냥 에이전트 | `helper`, `Room` | 에이전트 · 도우미 |
@@ -50,6 +50,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
 | 프로젝트 | 같은 폴더의 에이전트 묶음 (예전 사무실 그림에서는 부서 방) | | |
 | 터미널 | 에이전트 없이 셸만 도는 자리 | `kind = "shell"` | |
 | 띄우기 · 종료 | 새로 띄움 / 자리째 닫음 (대화 기록은 남는다). 퇴근·깨우기는 2026-12-23에 뺐다 (「별로 필요없어」: 종료와 거의 같은데 고를 것만 늘었다) | `keep.rs` | |
+| 다시 켜기 | 에이전트만 껐다가 같은 번호·같은 대화·같은 옵션으로 다시 띄움 (2026-12-29). 오래 켜 둔 Claude는 `/clear`해도 메모리를 돌려주지 않아서 (7일 켜 둔 것 335MB, 새로 띄우면 100MB쯤). 목록 줄 · 탭 메뉴의 「에이전트 종료」 위, 옆에 지금 메모리. 대화 번호를 아는 Claude·Codex만, 멈출 일(일하는 중 · 허락 · 팀원 · 뒤의 일)이 있을 때만 묻는다. 옛 홀더가 끝나며 제 소켓 파일을 지우므로 그 뒤에 띄운다. 그동안(4초쯤) 목록에는 쉬는 에이전트로 남는다 | `restart_slot`, `State.again`·`rising` (`keep.rs`) | |
 | 복구 | 맥을 다시 켰거나 키퍼가 죽은 뒤, 기록(`slots.json`)을 보고 자리들을 같은 번호·같은 대화로 다시 띄움 | `keep.rs` | 되살리기 |
 | 일하는 중 · 허락 기다림 · 안 읽음 · 쉬는 중 | 상태 `working` · `blocked` · `done`(끝냈는데 아직 안 봄, 보면 쉬는 중) · `idle` | `STATUS_TEXT` | 안 읽음은 "끝남 · 보고 있음" |
 | 보고함 | 사무실 대표실에서 안 읽음 보고서를 넣던 곳 (사무실과 같이 2026-12-16에 뺐다) | | 결재함 |
@@ -138,6 +139,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   `adopts_holders_after_a_keeper_crash` (키퍼 SIGKILL 뒤 꼬리로 화면·제목), 둘 다 `GGL_KEEP_BIN`만. 진짜 에이전트: `swaps_keepers_under_a_real_agent` (`GGL_KEEP_CWD`, 바꾼 앞뒤 화면이 같고 바꾼 뒤에도 일을 시킨다).
   직접 친 Claude: `follows_a_hand_typed_claude` (`GGL_KEEP_CWD`, `/exit` 뒤 셸에서 `claude`를 쳐도 새 대화를 따라가고, 홀더가 죽으면 새 대화로, 빈 대화도 에러 없이 복구).
   홀더가 죽을 때: `revives_a_shell_whose_holder_died` (`GGL_KEEP_BIN`), 진짜 에이전트 `revives_an_agent_whose_holder_died` (`GGL_KEEP_CWD`).
+  다시 켜기: `restarts_an_agent_in_place` (`GGL_KEEP_BIN`·`GGL_KEEP_CWD`, `GGL_KEEP_AGENT=codex`면 Codex. 같은 대화 · 새 프로세스, 목록에서 안 사라짐, 새 홀더 소켓이 남음, `/clear`만 한 대화도).
   앱이 꺼질 때: `outlives_the_app_that_started_it` (키퍼를 띄운 앱 대신 프로세스를 SIGKILL해도 키퍼·셸이 살고 launchd 밑으로).
   이름 바꾸기(2026-12-10) 전 키퍼에서 넘어가기: `revives_from_the_old_records_file` (`panes.json`), `GGL_KEEP_OLD_BIN=<깔린 판 4 skein> cargo test swaps_from_a_keeper_with_old_names`
   판 3에서 넘어가기: `GGL_KEEP_OLD_BIN=<예전 skein> cargo test replaces_an_empty_old_keeper`

@@ -287,6 +287,8 @@ type Props = {
   cwd?: string;
   /** 에이전트가 목록에 있다. 닫혔던 키퍼 자리가 같은 번호로 다시 뜨면(복구) 대화창을 다시 붙인다 */
   alive?: boolean;
+  /** 다시 켜는 중이다: 옛 화면 대신 안내를 띄우고, 끝나면 같은 번호의 새 자리에 다시 붙는다 */
+  restarting?: boolean;
   /** 키퍼의 셸 자리다 (끝나면 "셸이 끝났어요") */
   shell?: boolean;
   /** 바뀌면(그리고 처음 뜰 때 0이 아니면) 입력칸에 포커스: 옆 패널·탭 줄 등에서 이 자리를 연 것 (App.tsx의 `focusTerm`) */
@@ -299,7 +301,7 @@ type Props = {
   paste?: { text: string; n: number } | null;
 };
 
-export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey, onOpenFile, roots, paste }: Props) {
+export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shell, focusKey, onOpenFile, roots, paste }: Props) {
   /** 지금 보는 자리 (한 번만 만드는 화면 안에서 쓴다) */
   const paneNow = useRef(pane);
   paneNow.current = pane;
@@ -322,6 +324,12 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
   useEffect(() => {
     if (alive && state === "ended" && isKeep(pane)) setRound((r) => r + 1);
   }, [alive]);
+  // 다시 켜기는 목록에서 사라지지 않아서 `alive`가 그대로다: 끝나면 여기서 다시 붙는다
+  const wasRestarting = useRef(false);
+  useEffect(() => {
+    if (wasRestarting.current && !restarting) setRound((r) => r + 1);
+    wasRestarting.current = !!restarting;
+  }, [restarting]);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   /** 파일을 대화창 위로 끌고 있다 */
@@ -570,20 +578,25 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
   return (
     <div className={`agt${focused ? " focused" : ""}`}>
       <div className="agt-screen" ref={box} />
-      {state === "opening" && !error && (
+      {restarting && (
+        <div className="agt-note over">
+          <Loading text="다시 켜는 중…" />
+        </div>
+      )}
+      {state === "opening" && !error && !restarting && (
         <div className="agt-note">
           <Loading text="대화창 여는 중…" />
         </div>
       )}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
-      {state === "ended" && (
+      {state === "ended" && !restarting && (
         <div className="agt-note">
           {cwd !== undefined || shell
             ? "셸이 끝났어요. 탭을 닫아도 돼요"
             : "자리가 닫혔어요. 탭을 닫아도 돼요"}
         </div>
       )}
-      {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}
+      {state === "open" && !focused && !dropping && !restarting && <div className="agt-hint">눌러서 입력</div>}
       {dropping && <div className="agt-drop">놓으면 대화에 붙여요 · 그림은 [Image #]로 들어가요</div>}
     </div>
   );

@@ -916,6 +916,17 @@ async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     job.await.map_err(|e| e.to_string())?
 }
 
+/// 에이전트를 같은 자리·같은 대화로 다시 켠다 (오래 켜 둬서 불어난 메모리를 돌려받는다). 다시 뜰 때까지 기다린다
+#[tauri::command]
+async fn restart_agent(app: AppHandle, pane: String) -> Result<(), String> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let result = keep::restart(&pane);
+        app.state::<Kick>().send();
+        result
+    });
+    job.await.map_err(|e| e.to_string())?
+}
+
 /// 저장된 Claude 계정 (ccsw). ccsw가 없으면 None (화면에 계정 단추를 띄우지 않는다).
 #[tauri::command]
 async fn accounts() -> Result<Option<Vec<account::Account>>, String> {
@@ -1129,6 +1140,7 @@ fn main() {
             clone_parent,
             agent_models,
             end_agent,
+            restart_agent,
             accounts,
             account_usage,
             account_use,

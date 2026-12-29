@@ -8,7 +8,7 @@ import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, shellName, useMenuBox, useShowBusy } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, RestartItem, shellName, useMenuBox, useShowBusy, type Asking } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -238,6 +238,8 @@ export default function App() {
   const side = useStoredSize("ggl.sideWidth", 300, 220, () => Math.max(260, Math.min(720, window.innerWidth - 520)));
   /** 종료하는 중인 자리들 */
   const [ending, setEnding] = useState<string[]>([]);
+  /** 다시 켜는 중인 자리들 */
+  const [restarting, setRestarting] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
@@ -1004,6 +1006,21 @@ export default function App() {
       setEnding((e) => e.filter((p) => p !== pane));
     }
   };
+  /** 다시 켜기 (2026-12-29): 같은 자리 번호 · 같은 대화로 에이전트만 껐다 켠다. 열려 있던 탭은 그대로고 대화창이 새 자리에 다시 붙는다 */
+  const restart = async (pane: string) => {
+    if (restarting.includes(pane)) return;
+    setRestarting((r) => [...r, pane]);
+    setErrors(({ [pane]: _, ...rest }) => rest);
+    const title = desks.find((d) => d.pane === pane)?.title ?? pane;
+    try {
+      await call("restart_agent", { pane });
+      say(`다시 켰어요 · ${title}`);
+    } catch (e) {
+      setErrors((x) => ({ ...x, [pane]: String(e) }));
+    } finally {
+      setRestarting((r) => r.filter((p) => p !== pane));
+    }
+  };
   /** 비교 칸의 AI 단추: 고른 줄을 그 에이전트 탭 입력칸에 `경로:줄` + 인용으로 붙인다 (보내기는 사람이 Enter) */
   const askAgent = (id: string, text: string) => {
     openAgent(id, true);
@@ -1224,6 +1241,8 @@ export default function App() {
       focusTerm();
     },
     ending: ending,
+    onRestart: restart,
+    restarting: restarting,
     errors: errors,
     shellOn: activeTab?.kind === "term" ? activeTab.pane : null,
     projects: projects,
@@ -1426,6 +1445,8 @@ export default function App() {
               return t?.kind === "agent" ? agents.find((a) => a.lead.id === t.id) : undefined;
             })()}
             onEnd={end}
+            onRestart={restart}
+            restarting={restarting}
           />
         )}
         {dockMenu && <DockMenu at={dockMenu} places={places} now={activeTab?.kind ?? null} onUnfold={view ? undefined : () => setView("agents")} onClose={() => setDockMenu(null)} />}
@@ -1476,6 +1497,7 @@ export default function App() {
               tabPane={activeTab.id.includes("/") ? null : activeTab.id}
               dark={theme === "dark"}
               error={pane ? errors[pane] : undefined}
+              restarting={!!pane && restarting.includes(pane)}
               focusKey={termFocus}
               onOpenFile={openFile}
               roots={allRoots}
@@ -1578,7 +1600,7 @@ export default function App() {
           className={`sb-item${heavy ? " heavy" : ""}`}
           title={
             heavy
-              ? `떠 있는 에이전트가 이 맥 메모리(${mb(office.ram_mb)})의 4분의 1을 넘게 써요. 안 쓰는 에이전트를 종료하면 줄어요`
+              ? `떠 있는 에이전트가 이 맥 메모리(${mb(office.ram_mb)})의 4분의 1을 넘게 써요. 오래 켜 둔 에이전트는 메뉴의 「다시 켜기」로, 안 쓰는 에이전트는 종료하면 줄어요`
               : "떠 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)"
           }
         >
@@ -1784,12 +1806,14 @@ function TabMenu(props: {
   /** 에이전트 탭이면 그 에이전트 (종료, 왼쪽 목록 줄의 … 메뉴와 같다) */
   agent?: Agent;
   onEnd: (pane: string) => void;
+  onRestart: (pane: string) => void;
+  restarting: string[];
 }) {
   const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs } = props;
   const agent = props.agent?.lead;
   const tabKey = tab.key;
-  /** 「에이전트 종료」를 누르고 한 번 더 묻는 중 */
-  const [asking, setAsking] = useState(false);
+  /** 「에이전트 종료」(일하는 중이면 「다시 켜기」도)를 누르고 한 번 더 묻는 중 */
+  const [asking, setAsking] = useState<Asking>(null);
   // 다시 누를 단추가 없다 (":not(*)"는 아무것도 안 맞는다): 탭을 누르면 메뉴가 닫히고, 다른 탭을 오른쪽 클릭하면 그 탭에서 다시 열린다
   const { box, pos } = useMenuBox(at, ":not(*)", onClose, [asking]);
   const free = (ks: string[]) => ks.filter((k) => !pinned.has(k));
@@ -1804,7 +1828,9 @@ function TabMenu(props: {
   };
   const key = (id: ShortcutId) => hint(id).trim().slice(1, -1);
   const pane = agent?.pane;
-  if (asking && props.agent && pane) return <EndAsk of={props.agent} box={box} onEnd={run(() => props.onEnd(pane))} onClose={onClose} />;
+  const restart = run(() => pane && props.onRestart(pane));
+  if (asking && props.agent && pane)
+    return <EndAsk of={props.agent} restart={asking === "restart"} box={box} onYes={asking === "restart" ? restart : run(() => props.onEnd(pane))} onClose={onClose} />;
   return (
     <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
       <button type="button" role="menuitem" onClick={run(() => onCloseTab(tabKey))}>
@@ -1840,10 +1866,11 @@ function TabMenu(props: {
           <Copy size={14} /> 경로 복사
         </button>
       )}
-      {agent && pane && (
+      {props.agent && pane && (
         <>
           <hr />
-          <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+          <RestartItem of={props.agent} busy={props.restarting.includes(pane)} onRestart={restart} onAsk={() => setAsking("restart")} />
+          <button type="button" role="menuitem" className="danger" onClick={() => setAsking("end")}>
             <Power size={14} /> 에이전트 종료
           </button>
         </>
