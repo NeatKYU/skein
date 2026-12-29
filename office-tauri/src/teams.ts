@@ -2,16 +2,13 @@
 // 팀 이름은 프로젝트 폴더 이름에서 짓는다: 회사 앞말(`freezz-`)과 `-service` 같은 꼬리를 떼고, 아는 영어 낱말은 한국어로 바꿔
 // 「팀」을 붙인다 (`freezz-payment-service` → 결제팀, `Sun-Onboarding` → 온보딩팀). 홈 폴더는 비서실 (대표의 잡일을 한다).
 // 사무실 방 이름표를 두 번 눌러 바꿀 수 있다 (비우면 지어 준 이름으로).
-// 팀 색은 처음 본 팀에 지금 보이는 팀들과 겹치지 않는 색을 골라 둔다 (방 이름표, 에이전트 목록의 폴더 아이콘).
-// localStorage `ggl.teams` = { [프로젝트 이름]: { name?: 바꾼 이름, color: 색 번호 } }
-import { useEffect, useSyncExternalStore } from "react";
+// localStorage `ggl.teams` = { [프로젝트 이름]: { name?: 바꾼 이름 } } (2026-12-29까지는 팀 색 번호 `color`도 있었다)
+import { useSyncExternalStore } from "react";
 
-/** 팀 색 수 (`app.css`의 `--team-0`…). 앞 번호끼리 더 잘 갈린다 */
-export const TEAM_COLORS = 6;
 /** 홈 폴더 프로젝트 이름 (`office.rs`의 `project_name`) */
 const HOME = "홈 (~)";
 
-export type Team = { name?: string; color?: number };
+export type Team = { name?: string };
 export type Teams = Record<string, Team>;
 const KEY = "ggl.teams";
 
@@ -40,28 +37,7 @@ const subscribe = (f: () => void) => {
   return () => void subs.delete(f);
 };
 
-/** 이 프로젝트들의 팀. 색이 없는 팀은 지금 보이는 팀들이 덜 쓰는 색(같으면 지금까지 덜 쓴 색, 앞 번호)으로 골라 둔다 */
-export function useTeams(projects: string[]): Teams {
-  const all = useSyncExternalStore(subscribe, () => saved);
-  const key = projects.join("\n");
-  useEffect(() => {
-    if (projects.every((p) => saved[p]?.color !== undefined)) return;
-    const next = { ...saved };
-    const shown = (i: number) => projects.filter((p) => next[p]?.color === i).length;
-    const ever = (i: number) => Object.values(next).filter((t) => t.color === i).length;
-    for (const p of projects) {
-      if (next[p]?.color !== undefined) continue;
-      let best = 0;
-      for (let i = 1; i < TEAM_COLORS; i++) if (shown(i) < shown(best) || (shown(i) === shown(best) && ever(i) < ever(best))) best = i;
-      next[p] = { ...next[p], color: best };
-    }
-    save(next);
-  }, [key]);
-  return all;
-}
-
-/** 팀 색 (CSS 값). 아직 안 골랐으면 없다 */
-export const teamColor = (t: Team | undefined) => (t?.color === undefined ? undefined : `var(--team-${t.color % TEAM_COLORS})`);
+export const useTeams = (): Teams => useSyncExternalStore(subscribe, () => saved);
 
 /** 팀 이름을 바꾼다. 비우면 지어 준 이름으로 */
 export function renameTeam(project: string, name: string) {

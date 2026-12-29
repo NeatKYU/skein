@@ -442,8 +442,8 @@ export function AgentsPanel(props: PanelProps) {
     const name = props.shellOn && shellGroup.get(props.shellOn);
     if (name) setClosed((c) => (c.has(name) ? new Set([...c].filter((n) => n !== name)) : c));
   }, [props.shellOn]);
-  // 프로젝트 = 팀 (일 장부도 쓴다): 팀 이름은 묶음 머리의 말풍선에
-  const teams = useTeams(groupNames);
+  // 프로젝트 = 팀: 팀 이름은 묶음 머리의 말풍선에
+  const teams = useTeams();
   const teamOf = teamNames(groupNames, teams);
 
   /**

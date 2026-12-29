@@ -83,8 +83,8 @@ export function TodoView(p: Props) {
     );
   const many = new Set(p.list.lists.map((l) => sourceOf(l.id))).size > 1;
   return (
-    <div className="lg">
-      <div className="lg-head">
+    <div className="td-page">
+      <div className="td-bar">
         <b>할 일</b>
         {due && (
           <span className="muted">

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::notion::{self, Check, Pick, Source, Stop, Table, Tried};
 use crate::todo_brief::{self, Brief, Raw, READ};
-use crate::{todo_github as github, todo_jira as jira};
+use crate::{todo_github as github, todo_jira as jira, todo_landed as landed};
 
 const DAY_MS: i64 = 86_400_000;
 /// 보낸 일의 커밋이 개발계에 들어갔는지 보는 간격
@@ -400,7 +400,7 @@ fn repos() -> HashMap<String, String> {
     roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
     let mut g = KEYS.lock().unwrap();
     let keys = g.get_or_insert_with(HashMap::new);
-    roots.into_iter().filter_map(|r| Some((keys.entry(r.clone()).or_insert_with(|| crate::ledger::remote_key(&r)).as_ref()?.to_lowercase(), r))).collect()
+    roots.into_iter().filter_map(|r| Some((keys.entry(r.clone()).or_insert_with(|| landed::remote_key(&r)).as_ref()?.to_lowercase(), r))).collect()
 }
 
 fn read(pick: &Pick, began: i64) -> Result<(), String> {
@@ -538,7 +538,7 @@ fn settle() {
     });
     for (r, dev) in waiting {
         let (Some(key), Some(run)) = (&r.todo.key, &r.run) else { continue };
-        let Some((_, commit)) = crate::ledger::landed(&run.cwd, key, run.at) else { continue };
+        let Some(commit) = landed::landed(&run.cwd, key, run.at) else { continue };
         if r.landed.as_ref() != Some(&commit) {
             plans.retain(|p| p.id != r.todo.id);
             plans.push(Plan { id: r.todo.id.clone(), title: r.todo.title.clone(), to: dev, commit: Some(commit) });
@@ -1407,26 +1407,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-todo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // 이 시험만 저장소(todos.json · 일 장부 규칙)를 쓴다
+        // 이 시험만 저장소(todos.json)를 쓴다
         std::env::set_var("GGL_TODO_DIR", &dir);
-        std::env::set_var("GGL_LEDGER_DIR", &dir);
         let (up, repo) = (dir.join("up.git"), dir.join("web"));
         let sh = |cmd: &str| assert!(std::process::Command::new("/bin/bash").args(["-ec", cmd]).current_dir(&dir).status().unwrap().success(), "{cmd}");
         sh(&format!(
-            "git init -q --bare -b develop {0}; git clone -q {0} {1} 2>/dev/null; cd {1}; git config user.email t@t; git config user.name t; git checkout -q -b develop; git commit -q --allow-empty -m 'chore: 예전 (TASK-7)'; git push -q origin develop",
+            "git init -q --bare -b develop {0}; git clone -q {0} {1} 2>/dev/null; cd {1}; git config user.email t@t; git config user.name t; git checkout -q -b develop; mkdir -p .github/workflows; printf 'on:\\n  push:\\n    branches: [develop]\\n' > .github/workflows/deploy-dev.yml; git add .; git commit -q -m 'chore: 예전 (TASK-7)'; git push -q origin develop",
             up.display(), repo.display()
         ));
-        let root = std::fs::canonicalize(&repo).unwrap().to_string_lossy().into_owned();
-        crate::ledger::save(vec![crate::ledger::RepoConfig {
-            key: "t/web".into(),
-            root,
-            on: true,
-            dev: crate::ledger::Target::Branch { name: "develop".into() },
-            prod: Default::default(),
-            android: Default::default(),
-            more_tags: vec![],
-        }])
-        .unwrap();
         let one = Todo { key: Some("TASK-7".into()), state: Some("시작 전".into()), ..todo("a") };
         edit(|s| {
             s.picks = vec![pick()];

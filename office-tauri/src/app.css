@@ -1622,87 +1622,11 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .row.t-shell.on .row-title, .row.t-shell:hover .row-title { color: var(--text); }
 .t-shell-dir { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 일 장부 탭 (Ledger.tsx, 2026-12-15 캔버스 「Skein 일 장부 시안」의 B): 작업 › 커밋 › 올림 › 개발계 › 운영 노선 */
-.lg { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.lg-page { position: absolute; inset: 0; overflow: auto; }
-.lg-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); color: var(--text-2); }
-.lg-head > b { font-size: 13.5px; color: var(--text); }
-.lg-head > .muted { font-size: 12px; }
-.lg-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
-.lg-scroll > .notice { margin: 10px 12px 2px; }
-.lg-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.lg-dot.sm { width: 6px; height: 6px; }
-.fold { flex: none; width: 12px; display: grid; place-items: center; color: var(--muted); }
-.lg-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
-/* 기능 고리 카드 (2026-12-17): 바깥 로컬 · 가운데 개발계 · 안 운영, 마디 = 조각. 누르면 그 줄 바로 아래에 상세 (grid-auto-flow: dense) */
-.rgb { padding: 4px 16px 20px; }
-.rgb-legend { padding: 10px 2px 0; font-size: 11.5px; }
-.rgb-h { display: flex; align-items: center; gap: 6px; margin: 14px 2px 8px; font-size: 13.5px; font-weight: 700; }
-.rgb-h.bad { color: var(--ask); }
-.rgb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-flow: row dense; gap: 8px; }
-.rgb-grid.big { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
-.rgc { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--surface-2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.rgc:hover { background: color-mix(in srgb, var(--surface-2) 70%, var(--hover)); }
-.rgc.bad { box-shadow: inset 0 0 0 1px var(--ask); }
-.rgc.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px var(--brand); }
-.rgc-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.rgc-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
-.rgc-title svg { flex: none; color: var(--muted); }
-.rgc-pct { display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
-.rgc-pct > span { display: inline-flex; align-items: center; gap: 5px; }
-.rgc-parts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--text-2); }
-.rgc-part { display: inline-flex; align-items: center; gap: 5px; }
-.rgc-part.bad { color: var(--ask); }
-.rgc-stuck { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
-.rgc-stuck.bad { color: var(--ask); }
-.pl-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.rg { flex: none; }
-.rg circle { fill: none; stroke-linecap: butt; }
-.rg-track { stroke: color-mix(in srgb, var(--line) 80%, transparent); }
-.rg-hold { stroke: var(--ask); opacity: 0.45; }
-.rg-num { fill: var(--text); font-size: 13px; font-weight: 800; }
-/* 펼친 카드: 그 줄 아래 한 줄 가득 */
-.rgd { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding: 10px 14px 12px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--brand); font-size: 12.5px; color: var(--text-2); }
-.rgd-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
-.rgd-head b { color: var(--text); font-size: 13.5px; }
-.rgd-prob { color: var(--ask); }
-.rgd-part, .rgd-feat { display: flex; align-items: center; gap: 14px; min-height: 36px; }
-.rgd-part .pill.lg-hover { visibility: hidden; }
-.rgd-part:hover .pill.lg-hover, .rgd-part:focus-within .pill.lg-hover { visibility: visible; }
-.rgd-repo { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 104px; color: var(--text); font-weight: 600; white-space: nowrap; }
-.rgd-branch { flex: 0 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
-.rgd-steps { display: flex; align-items: center; flex: none; }
-.rgd-step { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; color: var(--muted); font-size: 11.5px; box-shadow: inset 0 0 0 1px var(--line); }
-.rgd-step.on { color: var(--text-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
-.rgd-step.here { background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--text); font-weight: 600; }
-.rgd-step.skip { opacity: 0.45; text-decoration: line-through; }
-.rgd-link { width: 16px; height: 2px; background: var(--line); }
-.rgd-link.on { background: var(--text-2); }
-.rgd-at { white-space: nowrap; }
-.rgd-at.bad { color: var(--ask); }
-.rgd-feat { width: 100%; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.rgd-feat:hover { background: var(--hover); }
-.rgd-feat.on { background: var(--hover); }
-.rgd-feat .row-title { flex: 1; min-width: 0; color: var(--text); }
-.rgd-pct { flex: none; font-variant-numeric: tabular-nums; }
-.rgd-where { flex: 0 0 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; text-align: right; }
-.rgd-sub { margin: 0 0 6px 40px; padding-left: 12px; border-left: 1px solid var(--line); }
-.rgd-why, .rgd-foot { display: flex; align-items: center; gap: 12px; min-height: 32px; }
-.rgd-why > .muted, .rgd-foot > .muted { flex: 0 0 104px; }
-.rgd-foot { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
-.rgd-talk { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rgd .lg-ask { margin: 6px 0 0; background: var(--surface); }
-/* Claude에게 맡기기: 붙여 넣을 말 */
-.lg-ask { display: flex; flex-direction: column; gap: 8px; margin: 2px 8px 10px 34px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
-.lg-ask-head, .lg-ask-foot { display: flex; align-items: center; gap: 8px; }
-.lg-ask-head b { color: var(--text); }
-.lg-ask-foot .muted { font-size: 12px; }
-.lg-ask textarea {
-  resize: vertical; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px;
-  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.55;
-}
-.lg-ask textarea:focus { outline: none; border-color: var(--brand); }
 /* 할 일 (Todo.tsx, 2026-12-23 시안 1): 왼쪽 한 줄짜리 목록, 오른쪽 고른 업무 */
+.td-page { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.td-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); color: var(--text-2); }
+.td-bar > b { font-size: 13.5px; color: var(--text); }
+.td-bar > .muted { font-size: 12px; }
 .td { flex: 1; min-height: 0; display: flex; container: td / inline-size; }
 .td-list { flex: 0 1 auto; min-width: 180px; max-width: 60%; box-sizing: border-box; padding: 2px 8px 8px; overflow: auto; border-right: 1px solid var(--line); }
 .td-mark { flex: none; margin-right: 3px; color: var(--muted); }
@@ -1736,7 +1660,7 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .td-due.near { color: var(--ask); }
 .td-due.late { color: var(--danger); }
 .td-due.none { color: var(--muted); font-weight: 500; }
-.lg-head .td-due { margin-left: 5px; }
+.td-bar .td-due { margin-left: 5px; }
 .td-detail { flex: 1; min-width: min(440px, 60%); display: flex; flex-direction: column; }
 .td-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 18px; padding: 24px 30px; font-size: 13px; line-height: 1.5; color: var(--text); }
 .td-scroll > * { flex: none; }
@@ -2006,26 +1930,7 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
   .np-page { animation: none; }
   .np-to-link { animation-name: np-to-add; }
 }
-/* 처음 설정 (B-0 ① 저장소 고르기 → ② 찾은 규칙) */
-.lg-setup { width: min(560px, calc(100% - 48px)); margin: 72px auto 24px; display: flex; flex-direction: column; gap: 12px; }
-.lg-setup h2 { margin: 0; font-size: 19px; font-weight: 700; }
-.lg-setup .ag-lead, .lg-setup .ag-note, .lg-dialog .ag-lead, .lg-dialog .ag-note { word-break: keep-all; }
-.lg-pick { cursor: pointer; }
-.lg-pick input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
-.lg-pick b { font-size: 13px; font-weight: 600; white-space: nowrap; }
-.lg-pick .muted { font-size: 12px; }
-.lg-foot { gap: 8px; }
-.lg-dialog { width: min(640px, 100%); }
-.lg-found { width: 100%; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.lg-found:hover { background: var(--hover); }
-.lg-found b { font-size: 13px; font-weight: 600; }
-.lg-rule { color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
-.lg-dialog .ag-opts { padding-left: 42px; gap: 8px; }
-.lg-dialog .ag-opts .set-seg { background: var(--surface); }
-.lg-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
-.lg-opt > span { flex: 0 0 110px; color: var(--text-2); }
 .set-seg.sm button { height: 24px; padding: 0 10px; font-size: 12px; }
-.set-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
 /* 빈 화면 시작 화면 (Start.tsx, 2026-12-17 캔버스 「Skein 시안 모음」 › 빈 화면 통계 A-3): 폴더에서 바로 시작 + 쓴 토큰 통계.
    작은 글은 밝게에서 대비를 맞춰 조금 진하게, 잔디는 바탕 → 브랜드 색 한 색 단계 */
 .start { --st-muted: #5f636b; --st-bar: #b9bdc4; --st-bar-hi: #a3a8b0; display: flex; height: 100%; overflow: auto; }

@@ -186,8 +186,6 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
   Hermes, Qoder, Letta, Pi, OMP, MastraCode, Maki, Muse. 목록에 없으면 명령을 적어 직접 더해요.
 - **GitHub에서 바로**: 「프로젝트 추가」에서 내 저장소를 골라 받아요. 로그인은 `gh`가 키체인에 맡고 Skein은 토큰을 갖지 않아요.
 - **혼잣말**: 에이전트가 가끔 목록에서 혼잣말을 해요. 한 시간 반 넘게 부려 먹으면 「그만 좀 일시켜라…」라고 투덜대요.
-- **일 장부** <sup>실험실</sup>: 에이전트로 한 일이 로컬 · 개발계 · 운영 가운데 어디까지 나갔는지 기능마다 고리로 보여 줘요.
-  앱 · 서버 · 웹에 걸친 일이 어긋나면 맨 위에 알려요.
 - **Claude 계정 전환**: 계정 전환 도구 `ccsw`가 깔려 있으면 상태 줄에서 지금 계정과 남은 한도를 보고 바로 바꿔요.
 
 ## 설치
@@ -207,7 +205,7 @@ sh scripts/install-app.sh --release --open
 에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 다시 깔아도 기억해요.
 
 **업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
-판은 `skein-v0.11.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+판은 `skein-v0.12.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 <details>
 <summary><b>지우기</b></summary>

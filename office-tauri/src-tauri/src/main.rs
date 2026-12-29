@@ -15,7 +15,6 @@ mod detect;
 mod disk;
 mod hold_proto;
 mod keep;
-mod ledger;
 mod lsp;
 mod alert;
 mod mobile;
@@ -34,6 +33,7 @@ mod todo;
 mod todo_brief;
 mod todo_github;
 mod todo_jira;
+mod todo_landed;
 mod todo_text;
 
 use std::collections::HashSet;
@@ -717,65 +717,13 @@ async fn agent_answer(pane: String, n: Option<usize>, text: Option<String>) -> R
     .await
 }
 
-/// 일 장부: 지금 떠 있는 에이전트의 대화 번호 (장부의 「그 대화 이어서」)
-fn alive(o: &office::Office) -> ledger::Alive {
-    let mut a = ledger::Alive::default();
-    for d in o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)) {
-        if let Some(s) = &d.session {
-            a.agents.insert(s.clone(), d.id.clone());
-        }
-    }
-    a
-}
-
-/// 일 장부 처음 설정: 지난 30일 동안 에이전트가 일한 저장소 + Skein의 프로젝트들
-#[tauri::command]
-async fn ledger_candidates(roots: Vec<String>) -> Result<Vec<ledger::Candidate>, String> {
-    blocking(move || Ok(ledger::candidates(&roots))).await
-}
-
-/// 고른 저장소마다 배포 규칙 짐작 (워크플로 · 앱스토어 · 태그). 저장소마다 따로 돌린다
-#[tauri::command]
-async fn ledger_detect(repos: Vec<(String, String)>) -> Result<Vec<ledger::Found>, String> {
-    blocking(move || {
-        let jobs: Vec<_> = repos.into_iter().map(|(k, r)| std::thread::spawn(move || ledger::detect(&k, &r))).collect();
-        Ok(jobs.into_iter().filter_map(|j| j.join().ok()).collect())
-    })
-    .await
-}
-
-#[tauri::command]
-async fn ledger_save(app: AppHandle, repos: Vec<ledger::RepoConfig>) -> Result<(), String> {
-    blocking(move || ledger::save(repos)).await?;
-    let _ = app.emit("ledger-changed", ());
-    Ok(())
-}
-
-/// 일 장부의 「그 대화 이어서」: 닫힌 Claude 대화를 키퍼에 같은 대화로 다시 띄우고 자리 id를 돌려준다
+/// 할 일의 「대화 이어서」: 닫힌 Claude 대화를 키퍼에 같은 대화로 다시 띄우고 자리 id를 돌려준다
 /// (`new_tab`은 `--resume`을 떼고 새 대화 번호를 붙여서 따로 둔다)
 #[tauri::command]
-async fn ledger_resume(kick: tauri::State<'_, Kick>, cwd: String, session: String, args: Vec<String>) -> Result<String, String> {
+async fn talk_resume(kick: tauri::State<'_, Kick>, cwd: String, session: String, args: Vec<String>) -> Result<String, String> {
     let id = blocking(move || keep::spawn_with("claude", &cwd, &args, Some(&session))).await?;
     kick.send();
     Ok(id)
-}
-
-#[tauri::command]
-fn ledger_config() -> ledger::Config {
-    ledger::config()
-}
-
-/// 일 장부. `force`면 리모트까지 새로 본다 (다시 확인 단추), 아니면 1분 안에 만든 것을 그대로
-#[tauri::command]
-async fn ledger_get(current: tauri::State<'_, Current>, force: bool) -> Result<ledger::Ledger, String> {
-    let a = alive(&current.0.lock().unwrap());
-    blocking(move || {
-        if force {
-            ledger::forget();
-        }
-        Ok(ledger::get(&a, Duration::from_secs(60)))
-    })
-    .await
 }
 
 /// 빈 화면 시작 화면의 통계 (usage.rs). `max_age`초 안에 센 것이 있으면 그대로, 아니면 새로 붙은 기록만 읽어 다시 센다.
@@ -993,37 +941,6 @@ fn seats(o: &office::Office) -> Vec<todo::Seat> {
     }).collect()
 }
 
-/// 일 장부를 켰는지 (설정 › 실험실 › 일 장부, 2026-12-16). 화면이 켤 때와 설정을 바꿀 때 `ledger_on`으로 알린다.
-/// 알리기 전(창이 아직 안 떴다)과 꺼져 있을 때는 장부를 만들지 않는다 (git fetch도 안 한다)
-static LEDGER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-#[tauri::command]
-fn ledger_on(on: bool) {
-    LEDGER_ON.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// 일 장부를 10분마다 다시 만들어 손댈 것 수를 알린다 (아이콘 줄 배지). 켜고 20초 뒤에 처음.
-/// 실험실에서 꺼져 있으면 5초마다 그 값만 보고, 다시 켜면 곧바로 센다
-fn ledger_watch(app: AppHandle) {
-    std::thread::sleep(Duration::from_secs(20));
-    let mut last = None;
-    let mut ran: Option<std::time::Instant> = None;
-    loop {
-        if !LEDGER_ON.load(std::sync::atomic::Ordering::Relaxed) {
-            (last, ran) = (None, None);
-        } else if ran.is_none_or(|t| t.elapsed() >= Duration::from_secs(10 * 60)) {
-            let a = alive(&app.state::<Current>().0.lock().unwrap());
-            let n = ledger::need(&a);
-            if last != Some(n) {
-                let _ = app.emit("ledger-need", n);
-                last = Some(n);
-            }
-            ran = Some(std::time::Instant::now());
-        }
-        std::thread::sleep(Duration::from_secs(5));
-    }
-}
-
 /// 바뀐 신호를 모아서 사무실을 다시 만들고, 달라졌을 때만 화면에 알린다.
 /// "조용함"과 메모리는 시간이 지나며 바뀌므로 1분에 한 번은 다시 본다.
 fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
@@ -1133,7 +1050,6 @@ fn main() {
         let dir = Path::new(&home).join("Library/Application Support").join(&context.config().identifier);
         keep::set_dir(dir.clone());
         usage::set_dir(dir.clone());
-        ledger::set_dir(dir.clone());
         todo::set_dir(dir);
     }
     // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
@@ -1153,10 +1069,6 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("usage-dump") {
         return usage::dump();
     }
-    // `skein ledger-dump [find|detect]`: 창 없이 일 장부를 만들어 JSON으로 (터미널에서 시험)
-    if std::env::args().nth(1).as_deref() == Some("ledger-dump") {
-        return ledger::dump(std::env::args().nth(2).as_deref());
-    }
     tauri::Builder::default()
         .setup(|app| {
             app.set_menu(menu(app.handle())?)?;
@@ -1172,8 +1084,6 @@ fn main() {
             })));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle, tx, rx));
-            let handle = app.handle().clone();
-            std::thread::spawn(move || ledger_watch(handle));
             std::thread::spawn(usage::keep_up);
             let (changed, noted) = (app.handle().clone(), app.handle().clone());
             todo::start(
@@ -1274,15 +1184,9 @@ fn main() {
             mobile_own_relay_cancel,
             mobile_own_relay_check,
             mobile_forget,
-            ledger_candidates,
-            ledger_detect,
-            ledger_save,
-            ledger_config,
-            ledger_get,
             usage_get,
             usage_folders,
-            ledger_resume,
-            ledger_on,
+            talk_resume,
             todo_pick,
             todo_github,
             jira_get,
