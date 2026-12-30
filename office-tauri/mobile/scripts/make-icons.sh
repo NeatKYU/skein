@@ -1,9 +1,10 @@
 #!/bin/sh
-# 폰 앱 아이콘·스플래시 그림 만들기. 그림은 맥 Skein 아이콘과 같은 매듭이다 (../scripts/make-logo.py가 정본).
-#   아이폰 아이콘   AppIcon: 9-1 꽉 찬 네모 (모서리는 iOS가 깎는다), 다크 모드 9-2 (iOS 18부터)
-#   안드로이드 아이콘 적응형 = 바탕 한 장 (9-1 꽉 찬 네모, 매듭 2/3: 108dp 중 72dp만 보인다) · 앞 그림 없음, 7 이하는 둥근 네모 9-1
-#   스플래시        앱 바탕색(#212224) 가운데에 112pt 둥근 네모 아이콘 (아이폰 다크 모드는 9-2).
+# 폰 앱 아이콘·스플래시 그림 만들기. 그림은 맥 Skein 아이콘과 같다 (../scripts/make-logo.py가 정본).
+#   아이폰 아이콘   AppIcon: 밝은 로고, 꽉 찬 네모 (모서리는 iOS가 깎는다), 다크 모드는 어두운 로고 (iOS 18부터)
+#   안드로이드 아이콘 적응형 = 바탕 한 장 (밝은 로고, 꽉 찬 네모에 S는 2/3: 108dp 중 72dp만 보인다) · 앞 그림 없음, 7 이하는 둥근 네모
+#   스플래시        앱 바탕색(#212224) 가운데에 112pt 둥근 네모 아이콘 (아이폰 다크 모드는 어두운 로고).
 #                  바탕색과 타일 크기는 LaunchScreen.storyboard, res/values*/styles.xml·colors.xml, splash_icon.xml에 적혀 있다
+#   앱 안 로고      assets/brand의 앱 아이콘 · 글자 로고 (어둡게 · 밝게)
 # SVG는 헤드리스 Chrome으로 1024px로 찍고 (화면에 창을 띄우지 않는다) sips로 줄인다.
 # 쓰는 법: cd office-tauri/mobile && sh scripts/make-icons.sh
 set -e
@@ -30,6 +31,27 @@ PY
     --screenshot="$2" "file://$tmp/shot.html" >/dev/null 2>&1
 }
 
+# word <글자 로고 SVG> <PNG>: 높이 90px (30pt의 3배)
+word() {
+  w=$(python3 - "$1" "$tmp/word.html" <<'PY'
+import base64, re, sys
+s = open(sys.argv[1]).read()
+w, h = (float(re.search(rf' {k}="([\d.]+)"', s)[1]) for k in ("width", "height"))
+px = round(90 * w / h)
+b = base64.b64encode(s.encode()).decode()
+open(sys.argv[2], "w").write(
+    "<!doctype html><html><head><style>html,body{margin:0;background:transparent}"
+    f'img{{display:block;width:{px}px;height:90px}}</style></head><body><img src="data:image/svg+xml;base64,{b}"></body></html>'
+)
+print(px)
+PY
+)
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir="$tmp/chrome" \
+    --default-background-color=00000000 --window-size="$w,90" \
+    --force-device-scale-factor=1 --hide-scrollbars --virtual-time-budget=2000 \
+    --screenshot="$PWD/$2" "file://$tmp/word.html" >/dev/null 2>&1
+}
+
 # size <큰 PNG> <크기> <PNG>
 size() {
   sips -z "$2" "$2" "$1" --out "$3" >/dev/null
@@ -42,6 +64,12 @@ shot ../src/assets/logo.svg "$tmp/tile.png" 0 00000000
 shot ../src/assets/logo-dark.svg "$tmp/tile-dark.png" 0 00000000
 # 안드로이드 7 이하 아이콘: 48dp 중 44dp
 shot ../src/assets/logo.svg "$tmp/legacy.png" 43 00000000
+
+# 앱 안 로고: 목록 머리 · 등록 화면 (lib/theme.dart의 brand)
+size "$tmp/tile-dark.png" 144 assets/brand/logo.png
+size "$tmp/tile.png" 144 assets/brand/logo-light.png
+word ../src/assets/wordmark-dark.svg assets/brand/wordmark.png
+word ../src/assets/wordmark.svg assets/brand/wordmark-light.png
 
 # 아이폰: 1024 한 장 (Xcode가 크기별로 만든다). 앱 아이콘에는 투명 칸이 없어야 해서 JPEG를 한 번 거쳐 알파를 뺀다
 ios=ios/Runner/Assets.xcassets
