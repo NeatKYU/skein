@@ -1233,7 +1233,7 @@ fn main() {
         .build(context)
         .expect("Skein을 띄우지 못했어요")
         .run(|app, event| match event {
-            // Dock 아이콘을 macOS 화면 모드에 맞춘다 (다크 모드면 밤 바탕 매듭)
+            // Dock 아이콘을 macOS 화면 모드에 맞춘다 (다크 모드면 짙은 남색 판)
             RunEvent::Ready => {
                 dock::set(dock::dark_now());
                 alert::setup(app);

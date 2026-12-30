@@ -22,7 +22,7 @@ HTML
     --screenshot="$2" "file://$tmp/icon.html" >/dev/null 2>&1
 }
 
-# small <그림> <PNG>: 화면 왼쪽 위(34px)와 설정(56px)에 쓰는 128px 로고. SVG(선 750개, 372KB)를 그대로 쓰면 켤 때마다 읽고 그린다
+# small <그림> <PNG>: 화면 왼쪽 위(32px) · 설정(64px) · README에 쓰는 128px 로고
 small() {
   # 그림을 HTML 안에 넣는다 (file:// 그림은 막힐 때가 있다)
   python3 - "$1" "$tmp/small.html" <<'PY'

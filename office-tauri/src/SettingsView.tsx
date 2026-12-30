@@ -904,7 +904,7 @@ export default function SettingsView(props: Props) {
   return (
     <div className="set-view">
       <div className="set-inner">
-        {/* Skein 글자 로고: 아이콘 + SKEIN + 꼰 실 밑줄 (캔버스 6-3, 그림은 scripts/make-wordmark.py) */}
+        {/* 아이콘 + 글자 로고 (그림은 scripts/make-logo.py · make-wordmark.py) */}
         <div className="set-brand">
           <img className="set-brand-icon" src={props.theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
           <img className="set-brand-word" src={props.theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />

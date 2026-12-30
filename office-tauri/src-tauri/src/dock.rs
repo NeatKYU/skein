@@ -1,4 +1,4 @@
-//! Dock 아이콘을 macOS 화면 모드에 맞춘다: 다크 모드면 밤 바탕 매듭(src/assets/logo-dark.svg), 아니면 앱 아이콘(파랑 바탕 매듭).
+//! Dock 아이콘을 macOS 화면 모드에 맞춘다: 다크 모드면 짙은 남색 판(src/assets/logo-dark.svg), 아니면 앱 아이콘(흰 판).
 //! 앱 번들의 아이콘(Finder·Launchpad, 꺼져 있을 때의 Dock)은 밝은 것 하나라서, 켜져 있는 동안 Dock 그림만 바꿔 끼운다.
 use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};
@@ -13,7 +13,7 @@ pub fn dark_now() -> bool {
     NSApplication::sharedApplication(mtm).effectiveAppearance().name().to_string().contains("Dark")
 }
 
-/// 다크 모드면 밤 바탕 그림을 끼우고, 아니면 번들 아이콘으로 되돌린다 (메인 스레드에서만)
+/// 다크 모드면 짙은 남색 그림을 끼우고, 아니면 번들 아이콘으로 되돌린다 (메인 스레드에서만)
 pub fn set(dark: bool) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let image = if dark { NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(DARK)) } else { None };
