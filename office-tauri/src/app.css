@@ -178,7 +178,7 @@ svg { flex: 0 0 auto; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(127, 127, 127, 0.45); }
 
 /* ── 뼈대: 왼쪽 도크 | 가운데, 아래 상태 줄 ── */
-.frame { display: grid; grid-template-columns: 56px 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30px; height: 100vh; }
+.frame { position: relative; display: grid; grid-template-columns: 56px 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30px; height: 100vh; }
 /* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
    열은 App이 정한다 (펼친 도크 = 옆 패널 너비, 접은 도크 = 동그라미 한 줄 60px · 두 줄 80px). 상태 줄은 창 아래 끝까지 */
 .dock { grid-row: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 6px 0 0 12px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
@@ -240,6 +240,16 @@ svg { flex: 0 0 auto; }
 .dock.narrow .logo { width: 32px; height: 32px; margin: 0; }
 /* 접은 도크의 로고도 메뉴 */
 .dock-logo { position: relative; flex: none; align-self: flex-start; width: 32px; height: 32px; margin: 0 0 2px 14px; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
+/* 접은 도크의 파일 · 찾기: 누르면 도크 옆에 카드가 잠깐 뜬다 (캔버스 「접은 메뉴 전환 (12-30)」 시안 3). 카드 높이 = 도크 높이, 너비 = 옆 패널 너비.
+   z-index 40 = 목록 칸(30)과 가운데 화면 위, 모달(50~) 아래. container를 끈 까닭: 크기 컨테이너가 파일 메뉴(fixed)의 기준이 되면 메뉴가 카드만큼 밀린다 */
+.dock-peeks { display: flex; flex-direction: column; gap: 2px; }
+.dock-peek {
+  position: absolute; grid-row: 1 / 2; top: 0; bottom: 0; z-index: 40; max-width: calc(100vw - 112px); padding-top: 14px; container: none;
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-lift); animation: peek-in 0.14s ease-out;
+}
+.dock-peek:focus, .dock-peek:focus-visible { outline: none; }
+@keyframes peek-in { from { opacity: 0; transform: translateX(-6px); } }
+:root.still .dock-peek { animation: none; }
 .group-sum { display: inline-flex; gap: 3px; margin-left: auto; }
 .group-sum i { width: 7px; height: 7px; border-radius: 50%; }
 .group-sum .gs-working { background: var(--st-work); }

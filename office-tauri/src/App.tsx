@@ -193,6 +193,8 @@ export default function App() {
   const [office, setOffice] = useState<Office | null>(null);
   const [theme, setTheme] = useState<Theme>(() => saved("ggl.theme", ["light", "dark"] as const, "light"));
   const [view, setView] = useState<View | null>(() => saved("ggl.view", ["agents", "files", "search"] as const, "agents"));
+  /** 접은 도크 옆에 잠깐 뜬 카드 (2026-12-30 캔버스 「접은 메뉴 전환」 시안 3). 파일을 열거나 바깥을 누르거나 Esc면 닫힌다. 펼치면 없다 */
+  const [peek, setPeek] = useState<"files" | "search" | null>(null);
   const [selected, setSelected] = useState<string | null>(query.get("pick"));
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -201,7 +203,11 @@ export default function App() {
    * 하나 늘리면 그 대화창이 입력칸에 포커스를 준다 (2026-12-10 「탭 클릭하고 터미널 또 클릭해야함」, `AgentTerminal`의 `focusKey`)
    */
   const [termFocus, setTermFocus] = useState(0);
-  const focusTerm = () => setTermFocus((n) => n + 1);
+  const focusTerm = () => {
+    // 옆 카드가 떠 있으면 닫는다 (⇧⌘U · ⌥1–9): 떠 있는데 포커스만 대화창에 가면 Esc가 카드 대신 에이전트를 멈춘다
+    setPeek(null);
+    setTermFocus((n) => n + 1);
+  };
   const [flags, setFlags] = useState<Record<string, FileFlags>>({});
   const [request, setRequest] = useState<OpenRequest | null>(null);
   const [editorWanted, setEditorWanted] = useState(false);
@@ -435,6 +441,7 @@ export default function App() {
     const key = fileKey(f);
     addTab({ key, kind: "file", file: f });
     setEditorWanted(true);
+    setPeek(null);
     setRequest((r) => ({ ...f, key, n: (r?.n ?? 0) + 1 }));
     if (!f.rev) setRecent((r) => [f.path, ...r.filter((p) => p !== f.path)].slice(0, 8));
   };
@@ -668,6 +675,8 @@ export default function App() {
   };
 
   const showView = (v: View) => {
+    // 접어 뒀으면 파일은 펴지 않고 옆 카드로 (누를 때마다 열고 닫는다)
+    if (!view && v !== "agents") return setPeek((cur) => (cur === v ? null : v));
     setView((cur) => (cur === v ? null : v));
     remember("ggl.view", v);
   };
@@ -692,13 +701,19 @@ export default function App() {
     }
   };
   useEffect(() => followTab(tabs.find((x) => x.key === active)), [active]);
-  /** 파일 내용 찾기 (⇧⌘F, VS Code처럼): 옆 패널을 찾기로 바꾸고 찾을 글 칸에 포커스.
+  // 도크를 펴면 카드는 접는다 (다시 접었을 때 떠 있지 않게)
+  useEffect(() => {
+    if (view) setPeek(null);
+  }, [view]);
+  /** 파일 내용 찾기 (⇧⌘F, VS Code처럼): 옆 패널을 찾기로 바꾸고 (접어 뒀으면 옆 카드로) 찾을 글 칸에 포커스.
    *  편집기에서 한 줄 안의 글을 골라 두었으면 그 글로 찾는다 */
   const openSearch = () => {
     const inEditor = !!document.activeElement?.closest(".cm-editor");
     const sel = inEditor ? (window.getSelection()?.toString() ?? "") : "";
-    setView("search");
-    remember("ggl.view", "search");
+    if (view) {
+      setView("search");
+      remember("ggl.view", "search");
+    } else setPeek("search");
     setSearchAsk((a) => ({ n: a.n + 1, seed: sel.trim() && !sel.includes("\n") ? sel : null }));
   };
   const openQuick = () => {
@@ -779,7 +794,7 @@ export default function App() {
   }, [root]);
 
   // 그 저장소의 파일 목록 (파일 패널이나 ⌘P를 쓸 때만)과 바뀐 파일
-  const needFiles = view === "files" || quick !== null;
+  const needFiles = view === "files" || peek === "files" || quick !== null;
   /** 파일 패널의 새로 읽기를 눌렀다: 다 읽을 때까지 그 단추에 도는 고리 (뒤에서 다시 읽을 때는 조용히) */
   const [filesLoading, setFilesLoading] = useState(0);
   const refreshAsked = useRef(false);
@@ -1226,16 +1241,19 @@ export default function App() {
     </div>
   );
   // 접은 도크의 동그라미: 처음엔 한 줄, 창 높이에 다 안 들어가면 두 줄 (2026-12-16 「엄청 많아지면 두 줄로, 처음부터 두 줄로 나오지 말고」).
-  // 한 칸 = 동그라미 + 그 0.4배 사이(맥박의 빛과 고름 고리가 옆 동그라미에 닿지 않게) · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
+  // 한 칸 = 동그라미 + 그 0.4배 사이(맥박의 빛과 고름 고리가 옆 동그라미에 닿지 않게) · 묶음 선 15px, 로고 · 파일 · 찾기 · + · 여백 · 상태 줄을 뺀 높이와 견준다
   // 2026-12-16 다시 「접으면 메뉴도 한 줄, 가로 길이를 줄이고, 에이전트가 너무 많아지면 두 줄로 유동적으로」:
   // 처음엔 동그라미 한 줄(도크 60px). 22px부터 16px까지 줄여 보고 그래도 넘치면 두 줄(도크 80px, 20 또는 18px)
   // (2026-12-30 「접었을때 에이전트 아이콘 전체적으로 조금 작게」: 전에는 26 ~ 18px, 두 줄이면 24 또는 20px.
   // 16px까지 내려야 사이가 넓어진 만큼을 메워 전보다 일찍 두 줄이 되지 않는다)
-  const dotCount = agents.length + office.shells.length;
-  const dotGroups = new Set([...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]).size;
-  // 로고 · + · 여백 · 상태 줄(약 170px)
-  const dotRoom = winH - 170;
-  const dotsHigh = (size: number, cols: number) => Math.ceil(dotCount / cols) * (size + Math.round(size * 0.4)) + Math.max(0, dotGroups - 1) * 15;
+  const dotGroups = new Map<string, number>();
+  for (const g of [...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]) dotGroups.set(g, (dotGroups.get(g) ?? 0) + 1);
+  // 로고 · 파일 · 찾기 · + · 여백 · 상태 줄(약 248px)
+  const dotRoom = winH - 248;
+  const dotsHigh = (size: number, cols: number) => {
+    const rows = [...dotGroups.values()].reduce((sum, n) => sum + Math.ceil(n / cols), 0);
+    return rows * size + (rows - dotGroups.size) * Math.round(size * 0.4) + Math.max(0, dotGroups.size - 1) * 15;
+  };
   let dotSize = 22;
   while (dotSize > 16 && dotsHigh(dotSize, 1) > dotRoom) dotSize -= 2;
   const dotsTwo = dotsHigh(dotSize, 1) > dotRoom;
@@ -1266,6 +1284,36 @@ export default function App() {
     },
   };
 
+  /** 파일 · 찾기 패널: 펼친 도크의 탭과 접은 도크의 옆 카드가 같이 쓴다 */
+  const rootPanel = (which: "files" | "search") =>
+    !root ? (
+      <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 「프로젝트 추가」로 더해요</p>
+    ) : which === "search" ? (
+      <SearchPanel root={root} roots={allRoots} onRoot={setRoot} onOpen={openFile} focusKey={searchAsk.n} seed={searchAsk.seed} />
+    ) : (
+      <FilesPanel
+        root={root}
+        roots={allRoots}
+        onRoot={setRoot}
+        files={files}
+        project={project}
+        active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
+        onOpen={(path) => openFile({ root, path })}
+        onQuick={openQuick}
+        onRefresh={() => {
+          refreshAsked.current = true;
+          setStamp((n) => n + 1);
+        }}
+        refreshing={filesSpin}
+        onDropIn={(paths, dir) => void dropIn(paths, dir, "ask")}
+        clash={clash?.root === root ? clash : null}
+        onClash={(choice) => (choice && clash ? void dropIn(clash.paths, clash.dir, choice) : setClash(null))}
+        onTrash={(path, dir) => void trashIn(path, dir)}
+        onCreate={(path, folder) => void createIn(path, folder)}
+        notes={noteRoots.has(root)}
+      />
+    );
+
   return (
     <div
       className={`frame${view ? "" : " no-side"}`}
@@ -1273,51 +1321,12 @@ export default function App() {
     >
       {/* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
           펼치면 로고(누르면 메뉴) · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록,
-          접으면 60px에 로고(메뉴) · + · 동그라미 (동그라미가 많아지면 80px에 두 줄) */}
+          접으면 60px에 로고(메뉴) · 파일 · 찾기 · + · 동그라미 (동그라미가 많아지면 80px에 두 줄) */}
       {view ? (
         <nav className="dock wide" aria-label="에이전트와 화면 고르기">
           {dockTop}
           <div className="dock-body">
-            {view === "agents" ? (
-              <AgentsPanel {...panelProps} bare />
-            ) : (
-              <>
-                {view === "search" && root ? (
-            <SearchPanel
-              root={root}
-              roots={allRoots}
-              onRoot={setRoot}
-              onOpen={openFile}
-              focusKey={searchAsk.n}
-              seed={searchAsk.seed}
-            />
-          ) : root ? (
-            <FilesPanel
-              root={root}
-              roots={allRoots}
-              onRoot={setRoot}
-              files={files}
-              project={project}
-              active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
-              onOpen={(path) => openFile({ root, path })}
-              onQuick={openQuick}
-              onRefresh={() => {
-                refreshAsked.current = true;
-                setStamp((n) => n + 1);
-              }}
-              refreshing={filesSpin}
-              onDropIn={(paths, dir) => void dropIn(paths, dir, "ask")}
-              clash={clash?.root === root ? clash : null}
-              onClash={(choice) => (choice && clash ? void dropIn(clash.paths, clash.dir, choice) : setClash(null))}
-              onTrash={(path, dir) => void trashIn(path, dir)}
-              onCreate={(path, folder) => void createIn(path, folder)}
-              notes={noteRoots.has(root)}
-            />
-          ) : (
-            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 「프로젝트 추가」로 더해요</p>
-          )}
-              </>
-            )}
+            {view === "agents" ? <AgentsPanel {...panelProps} bare /> : rootPanel(view)}
           </div>
           <Splitter
             dir="x"
@@ -1332,7 +1341,7 @@ export default function App() {
       ) : (
         <nav className={`dock narrow${dotsTwo ? " two" : ""}`} aria-label="에이전트와 화면 고르기">
           {/* 로고 = 펼친 도크와 같은 메뉴, 맨 윗줄이 「옆 패널 펴기」 (12-24에 메뉴 아이콘을 빼면서. 그 전에는 누르면 바로 펼쳤다).
-              그래서 위쪽은 로고 · + 둘 (펼친 도크에서 + 가 탭 옆 위쪽이라 접어도 위쪽에) */}
+              그 아래 파일 · 찾기 · + (펼친 도크에서 + 가 탭 옆 위쪽이라 접어도 위쪽에) */}
           <button
             type="button"
             className="dock-logo"
@@ -1345,9 +1354,23 @@ export default function App() {
             {logo}
             {menuDot}
           </button>
+          {/* 파일 · 찾기는 접은 채로 옆에 카드로 잠깐 연다. 에이전트 단추는 없다: 아래 동그라미가 에이전트다 */}
+          <div className="dock-peeks" data-peek="">
+            <ActButton on={peek === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
+              <Files size={18} />
+            </ActButton>
+            <ActButton on={peek === "search"} label={`파일 내용 찾기${hint("findFiles")}`} onClick={() => (peek === "search" ? setPeek(null) : openSearch())}>
+              <TextSearch size={18} />
+            </ActButton>
+          </div>
           {projectBtn}
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
         </nav>
+      )}
+      {!view && peek && (
+        <PeekCard label={peek === "files" ? "파일" : "파일 내용 찾기"} left={dotsTwo ? 88 : 68} width={side.size ?? 300} onClose={() => setPeek(null)}>
+          {rootPanel(peek)}
+        </PeekCard>
       )}
 
       <main className="main">
@@ -1661,6 +1684,43 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * 접은 도크 옆에 잠깐 뜨는 파일 · 찾기 카드 (2026-12-30 캔버스 「접은 메뉴 전환」 시안 3 「접은 채로 잠깐 열기」).
+ * 뜨면 포커스를 가져온다: 대화창에 남아 있으면 Esc가 카드를 닫지 않고 에이전트를 멈춘다. 닫히면 있던 곳으로 돌려준다
+ */
+function PeekCard(props: { label: string; left: number; width: number; onClose: () => void; children: React.ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  const close = useRef(props.onClose);
+  close.current = props.onClose;
+  /** 뜨기 전에 포커스가 있던 곳. ref인 까닭: 개발 빌드(StrictMode)는 effect를 두 번 돌려 두 번째엔 카드 자신이 잡힌다 */
+  const before = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    before.current ??= document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const away = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (!box.current?.contains(t) && !t.closest?.("[data-peek]")) close.current();
+    };
+    const key = (e: KeyboardEvent) => {
+      // 찾을 글 지우기 · 파일 메뉴 · 같은 이름 물음이 Esc를 먼저 쓴다
+      if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || box.current?.querySelector(".menu, .confirm")) return;
+      close.current();
+    };
+    window.addEventListener("mousedown", away, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", away, true);
+      window.removeEventListener("keydown", key);
+      if (!document.activeElement || document.activeElement === document.body) before.current?.focus?.();
+    };
+  }, []);
+  return (
+    <section className="dock dock-peek" ref={box} tabIndex={-1} aria-label={props.label} style={{ left: props.left, width: props.width }}>
+      <div className="dock-body">{props.children}</div>
+    </section>
   );
 }
 
