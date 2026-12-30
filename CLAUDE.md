@@ -148,7 +148,7 @@
   화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   README 화면(`assets/skein/*.webp`, 밝게·어둡게 한 쌍씩 `<picture>`로): 이 가짜 데이터 미리보기를 헤드리스 Chrome(CDP `Page.captureScreenshot`,
-  1440×900 @2x, WebP 88, 배율을 먼저 맞춘 뒤 주소를 연다: 대화창 xterm이 배율이 바뀌면 글자가 커진다)으로 찍었다. 대표 화면 `?pick=w1:p1&chat=1&theme=light|dark`, 채팅 허락 카드 `?pick=w3:pP&chat=1`, 할 일 `?todo=1&src=all`(「예약 후 이용 안내 문구 다듬기」를 누르고 「댓글 5」를 연 뒤), 시작 화면 (주소 값 없이, 탭 없음, `Date`를 저녁으로 옮겨야 시간마다 막대가 찬다), 옵시디언 노트 `?root=/r&edit=notes/옵시디언.md&md=split`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`.
+  1440×900 @2x, WebP 88, 배율을 먼저 맞춘 뒤 주소를 연다: 대화창 xterm이 배율이 바뀌면 글자가 커진다)으로 찍었다. 대표 화면 `?pick=w1:p1&chat=1&theme=light|dark`, 채팅 허락 카드 `?pick=w3:pP&chat=1`, 할 일 `?todo=1&src=all`(「예약 후 이용 안내 문구 다듬기」를 누르고 「댓글 5」를 연 뒤), 시작 화면 (주소 값 없이, 탭 없음, `Date`를 저녁으로 옮겨야 시간마다 막대가 찬다), 옵시디언 노트 `?root=/r&edit=notes/옵시디언.md&md=split`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`. 진행 단계 링(`steps-*.webp`)은 대표 화면에 `steps=1`을 더해 「채팅 보기 만들기」 줄의 링에 마우스를 올리고 「BFF 서버 동기화」 묶음부터 304px 폭으로 잘랐다. 찍기 전에 `document.activeElement.blur()` (누른 자리의 초점 테두리가 같이 찍힌다).
   상태 링이 빛나는 장면은 `motion=always`로 열고 `document.getAnimations()`를 모두 멈춰 `currentTime = 800 + delay + 1600`(delay = `effect.getTiming().delay`)에 둔 뒤 찍는다 (맥박이 가장 밝을 때. 박자를 맞추는 animation-delay가 고리마다 −1600~0ms로 달라서 800만 넣으면 찍을 때마다 밝기가 다르고, 한 박자 1600을 안 더하면 0보다 작아져 빛이 사라진다).
   폰 화면(`phone-*.webp`, 폰 앱은 처음에 어두운 테마라 어둡게 한 장씩)은 시뮬레이터에서 가짜 맥 답으로 찍은 1206×2622 PNG를 603px 폭 WebP로 줄였다
   (2026-12-21 새 모양으로 다시 찍음: 목록 · 대화 · 허락 칸, 찍는 도구는 저장소에 넣지 않았다. 2026-12-30 로고를 바꾸며 `phone-list.webp`는 머리의 로고 자리만 새 그림으로 바꿨다). 2026-12-17 README를 홍보 글로 다시 쓰며 편집기 화면(`editor-*.webp`)은 노트 화면으로 바꿨다.
@@ -330,6 +330,7 @@
   herdr 0.9.5를 잠깐 깔아 같은 조건(이 저장소 하나, 뒤에서 켜고 1~2분 뒤, 창은 뒤에)으로 쟀다. 재기 `office-tauri/scripts/measure-app.py`
   (그 앱 몫 프로세스 = 앱 pid + macOS가 그 앱 책임으로 치는 것 + 경로 조각. phys_footprint 합, 60초 CPU, 셸·그 안의 명령은 뺀다).
   Skein 9.7MB · 146MB · 0.13%, 터미널 4개 176MB · 0.03% / Orca 649MB · 880MB · 3.2%, 975MB · 1.8% / herdr 22MB · 16MB · 0.6%, 17MB · 0.6% (터미널 앱 빼고).
+  README의 설치 크기는 2026-12-30에 나눠 주는 겸용 앱으로 바꿨다: 0.15.0의 zip을 푼 앱 26.3MB(실행 파일 25.1MB = arm64 + x86_64), 받는 zip 11.7MB. 그 전에는 이 맥에서 빌드한 한 칩용 크기(12MB)라 받은 사람 것과 달랐다.
   앱 `kill -9` 뒤 터미널은 셋 다 살고, 뒤에서 쥔 프로세스(키퍼 / `orca-terminal-host` / herdr 서버)까지 죽이면 Skein만 산다.
   다시 잴 때 주의: Skein은 사용자 키퍼 · 웹뷰 저장소 · 브리지(포트 47821)와 섞이지 않게 번들 식별자만 바꾼 사본(`com.neatkyu.skein.bench`,
   임시 서명)을 짧은 HOME(`~/.skein-bench`)으로 켠다 (스크래치 폴더 HOME은 `keep.sock` 경로가 104바이트를 넘어 키퍼가 못 뜬다).

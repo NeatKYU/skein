@@ -29,7 +29,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><h3>12MB</h3><sub>설치 크기<br>Orca의 50분의 1도 안 돼요</sub></td>
+    <td align="center" width="25%"><h3>26MB</h3><sub>설치 크기<br>Orca의 25분의 1</sub></td>
     <td align="center" width="25%"><h3>146MB</h3><sub>메모리<br>Orca의 6분의 1</sub></td>
     <td align="center" width="25%"><h3>0.13%</h3><sub>가만히 둔 CPU<br>Orca보다 24배 적게</sub></td>
     <td align="center" width="25%"><h3>kill -9</h3><sub>앱도 키퍼도 죽여 봐요<br>에이전트는 살아 있어요</sub></td>
@@ -51,7 +51,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 
 | | **Skein** | Orca 1.4.304 | herdr 0.9.5 |
 |---|---|---|---|
-| 설치 크기 | **9.7MB** | 649MB (67배) | 22MB + 터미널 앱 |
+| 설치 크기 | 26MB | 649MB (25배) | **22MB** + 터미널 앱 |
 | 메모리, 프로젝트 하나를 연 채 가만히 | **146MB** | 880MB (6.0배) | 16MB + 터미널 앱 |
 | 메모리, 터미널 4개를 띄운 채 | **176MB** | 975MB (5.5배) | 17MB + 터미널 앱 |
 | CPU, 가만히 둔 60초 평균 | **0.13%** | 3.2% | 0.6% |
@@ -59,7 +59,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 | 앱을 강제로 끄면 | 계속 돎 | 계속 돎 | 계속 돎 |
 | 뒤에서 터미널을 쥔 프로세스까지 죽으면 | **계속 돎** | 꺼짐 | 꺼짐 |
 
-- **Electron 없이, Rust와 macOS WebKit으로.** Chromium을 통째로 싣고 다니지 않아요. 키퍼 · 홀더 · 폰 브리지를 다 넣고도 herdr 실행 파일의 절반이에요.
+- **Electron 없이, Rust와 macOS WebKit으로.** Chromium을 통째로 싣고 다니지 않아요. 키퍼 · 홀더 · 폰 브리지에 Apple Silicon용과 Intel용을 다 넣고도 26MB, 내려받는 파일은 12MB예요.
 - **가만히 있으면 정말 가만히.** 바뀐 게 있을 때만 다시 그리고, 상태 링의 맥박 빛은 macOS Core Animation이 돌려서 CPU를 거의 안 써요.
 - **무엇이 죽어도 에이전트는 살아요.** 자리마다 1.2MB짜리 홀더가 터미널을 쥐고 있어서, 앱과 키퍼를 둘 다 `kill -9`로 꺼도 에이전트는 하던 일을 계속해요.
   같은 시험에서 Orca와 herdr의 터미널은 꺼졌어요. Skein을 새 판으로 다시 깔 때도 에이전트는 그대로예요.
@@ -77,7 +77,8 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
   셸과 그 안의 명령은 셋 다 뺐어요. CPU는 60초 동안 쓴 CPU 시간을 60초로 나눈 값이에요.
 - 터미널 4개는 Skein 셸 자리 4개, `orca terminal create` 4번, herdr 칸 4개예요.
 - 살아남기: 터미널에서 `sleep`을 돌려 두고 앱을 `kill -9`로 끈 뒤, 뒤에서 터미널을 쥔 프로세스(Skein 키퍼, Orca `orca-terminal-host`, herdr 서버)도 `kill -9`로 껐어요.
-- 표는 그때 판으로 잰 값이에요. 그 뒤 채팅 보기 · 시작 화면 · 폰 대화 보기 · 할 일이 들어가 지금 깐 앱은 12MB예요.
+- 메모리와 CPU는 그때 판으로 잰 값이에요. 설치 크기만 2026-12-30에 [Releases](https://github.com/NeatKYU/skein/releases)의 앱으로 다시 쟀어요.
+  두 칩 겸용이라 26MB이고, 12-11에 한 칩용으로 쟀을 때는 9.7MB였어요. Orca는 Apple Silicon용만 든 앱이에요.
   재는 스크립트: [`office-tauri/scripts/measure-app.py`](office-tauri/scripts/measure-app.py)
 
 </details>
@@ -94,6 +95,20 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 - 맥을 다시 켜면 떠 있던 에이전트를 다시 띄워요 (Claude · Codex는 같은 대화로).
 - 오래 켜 둔 Claude · Codex가 무거워지면 줄 끝 `…`의 **다시 켜기**. 대화와 자리는 그대로 두고 프로세스만 5초 안에 새로 띄워요.
   7일 켜 둔 Claude는 `/clear`를 해도 335MB를 쥐고 있었고, 새로 띄운 Claude는 103MB였어요.
+
+### 몇 번째 단계인지 링에 <sup>실험실</sup>
+
+오래 걸리는 일이 어디쯤 왔는지 궁금하면 진행 단계 보기를 켜 봐요 (`설정 → 실험실`).
+에이전트가 일을 다섯 단계로 나누면 링도 다섯 칸이 되고, 지금 단계까지 색이 차요.
+마우스를 올리면 무엇을 하는 중인지 보이고, 허락을 기다리면 채운 칸이 빨개져서 어디서 멈췄는지 알 수 있어요.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/skein/steps-dark.webp">
+  <img src="assets/skein/steps-light.webp" width="456" alt="에이전트 목록: 허락을 기다리는 줄은 네 칸 가운데 세 칸이 빨강, 일하는 줄은 다섯 칸 가운데 두 칸이 노랑이고 마우스를 올려 「2/5 링 그리기」가 떠 있다">
+</picture>
+
+Claude Code · Codex · Copilot에서 돼요. `CLAUDE.md`나 `AGENTS.md`에 따로 적을 것 없이, 켠 뒤 새로 띄운 에이전트부터 보여요.
+단계는 에이전트가 스스로 알려 주는 거라 금방 끝나는 단계는 건너뛸 때도 있어요.
 
 ### 터미널 대신 대화로 <sup>실험실</sup>
 
@@ -226,7 +241,7 @@ sh scripts/install-app.sh --release --open
 
 처음 빌드는 몇 분 걸려요. 끝나면 `/Applications/Skein.app`에 깔리고 뒤에서 켜져요.
 새 판은 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 나눠 줄 `.dmg`는 `bash scripts/make-dmg.sh`로 만들어요.
-판은 `skein-v0.14.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+판은 `skein-v0.16.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 </details>
 
@@ -262,7 +277,7 @@ flutter run --release
 2. 목록에서 에이전트를 누르면 가운데에서 바로 말을 걸어요. 가운데로 끌어다 놓으면 보던 것 옆에 나란히 열려요. 파일을 대화창에 끌어다 놓으면 대화에 붙어요.
 3. 빨간 점이 뜨면 나를 기다리는 거예요. `⇧⌘U`로 차례로 돌며 답해요.
 4. 줄 끝 `…`에서 무거워진 에이전트는 다시 켜고, 다 쓴 에이전트는 종료해요. 다시 켜기 옆에 지금 쓰는 메모리가 보여요.
-5. 왼쪽 위 **Skein 로고**를 누르면 할 일 · 깃 그래프 · 설정이 나와요. `설정 → 할 일`에서 업무를 잇고, `설정 → 실험실`에서 채팅 보기를, `설정 → 폰 연결`에서 폰을 켜요.
+5. 왼쪽 위 **Skein 로고**를 누르면 할 일 · 깃 그래프 · 설정이 나와요. `설정 → 할 일`에서 업무를 잇고, `설정 → 실험실`에서 채팅 보기와 진행 단계 보기를, `설정 → 폰 연결`에서 폰을 켜요.
 
 ## 단축키
 

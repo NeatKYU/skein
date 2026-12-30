@@ -1,5 +1,5 @@
 name: skein_mobile
-description: "A new Flutter project."
+description: "맥에서 도는 Skein의 에이전트를 폰에서 보고 허락하는 앱"
 publish_to: 'none'
 version: 0.1.0+1
 

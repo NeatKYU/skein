@@ -34,7 +34,7 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
   };
 }
 
-const lead = desk("w1:p1", "Rust 기반 ggl IDE", "skein", "working", 540, {
+const lead = desk("w1:p1", "채팅 보기 만들기", "skein", "working", 540, {
   cwd: `${HOME}/skein`,
 });
 
@@ -330,7 +330,7 @@ tags: [작업, skein]
 const README = `---
 title: 앞머리는 안 보여야 한다
 ---
-# ggl 미리보기
+# Skein 미리보기
 
 **굵게**, *기울임*, ~~지움~~, \`인라인 코드\`, <kbd>⌘</kbd><kbd>P</kbd>.
 [설치](#설치하기)로 가기 · [가이드](docs/guide.md) · [웹](https://example.com)
@@ -370,7 +370,7 @@ cd office-tauri && npx tauri build --bundles app
 
 ---
 
-[맨 위로](#ggl-미리보기)
+[맨 위로](#skein-미리보기)
 `;
 
 /** 바뀌기 전 SVG (깃 그래프 그림 비교) */
@@ -963,7 +963,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         : {
             repos: [
               { full: "wegooli/freezz-farm", desc: "실제 폰으로 프리즈 앱을 시험하는 디바이스 팜", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 40 * 60_000).toISOString(), url: "https://github.com/wegooli/freezz-farm.git" },
-              { full: "NeatKYU/ggl", desc: "편집기 + 에이전트 모니터 (Skein)", private: false, fork: false, archived: false, pushed: new Date(Date.now() - 3 * 3600_000).toISOString(), url: "https://github.com/NeatKYU/ggl.git" },
+              { full: "NeatKYU/skein", desc: "편집기 + 에이전트 모니터 (Skein)", private: false, fork: false, archived: false, pushed: new Date(Date.now() - 3 * 3600_000).toISOString(), url: "https://github.com/NeatKYU/skein.git" },
               { full: "wegooli/freezz-admin", desc: "운영 관리 화면", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 2 * 86400_000).toISOString(), url: "https://github.com/wegooli/freezz-admin.git" },
               { full: "wegooli/Sun-Onboarding", desc: "프리즈 앱 (Flutter)", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 6 * 86400_000).toISOString(), url: "https://github.com/wegooli/Sun-Onboarding.git" },
               { full: "NeatKYU/Hello-World", desc: "My first repository on GitHub!", private: false, fork: true, archived: false, pushed: "2025-03-06T12:00:00Z", url: "https://github.com/NeatKYU/Hello-World.git" },
