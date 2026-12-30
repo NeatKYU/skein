@@ -13,6 +13,11 @@
 # codesign은 키체인 검색 목록에서만 신원을 찾아서, 서명하는 동안만 그 키체인을 목록에 넣었다가 되돌린다
 # (계속 넣어 두면 맥을 다시 켠 뒤 잠긴 키체인의 암호를 다른 앱이 물을 수 있다).
 # 이 폴더를 지우면 새 인증서를 만들고, 그때 한 번만 폴더 허락을 다시 묻는다.
+#
+# GitHub에서 릴리스를 만들 때(.github/workflows/release.yml)도 같은 인증서를 쓴다. 비밀 값 SKEIN_SIGNING에 이 폴더의 파일 셋을 넣어 둔다
+# (인증서를 새로 만들었으면 다시):
+#   tar -cz -C "$HOME/Library/Application Support/com.neatkyu.skein/signing" cert.pem password skein-signing.keychain-db |
+#     base64 | gh secret set SKEIN_SIGNING -R NeatKYU/skein
 set -euo pipefail
 
 APP=${1:?"앱 경로를 주세요: bash scripts/sign-app.sh <앱>"}

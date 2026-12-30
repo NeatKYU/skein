@@ -1,0 +1,71 @@
+name: release
+
+# Skein 판이 올라가면(= release.sh가 단 skein-v<판> 태그를 올리면) 두 칩 겸용 앱을 빌드해 GitHub Releases에 .dmg와 .zip을 올린다.
+# 손으로 돌리면(Actions › release › Run workflow) 시험: 똑같이 만들되 릴리스에는 올리지 않고 그 실행의 Artifacts에만 둔다.
+on:
+  push:
+    tags: ["skein-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: office-tauri
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 태그와 앱의 판이 같은지
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          [ "$GITHUB_REF_NAME" = "skein-v$version" ] ||
+            { echo "::error::태그는 $GITHUB_REF_NAME 인데 앱은 $version 이에요"; exit 1; }
+          # checkout은 태그를 커밋으로만 받아서, 릴리스 글에 쓸 태그 메시지를 다시 받는다
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+
+      # 늘 같은 인증서로 서명해야 새 판으로 바꿔도 폴더 허락이 남는다. 없으면 sign-app.sh가 새 인증서를 만들어 버리니 여기서 멈춘다.
+      # 비밀 값 SKEIN_SIGNING = 이 폴더의 파일 셋을 tar로 묶은 것 (만드는 법: scripts/sign-app.sh 맨 위)
+      - name: 서명 인증서
+        env:
+          SKEIN_SIGNING: ${{ secrets.SKEIN_SIGNING }}
+        run: |
+          [ -n "$SKEIN_SIGNING" ] || { echo "::error::비밀 값 SKEIN_SIGNING이 없어요"; exit 1; }
+          dir="$HOME/Library/Application Support/com.neatkyu.skein/signing"
+          mkdir -p "$dir"
+          chmod 700 "$dir"
+          printf '%s' "$SKEIN_SIGNING" | base64 -D | tar -xz -C "$dir"
+
+      - name: Rust 설치
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - run: npm ci
+
+      - name: 빌드 (Apple Silicon + Intel)
+        run: bash scripts/make-dmg.sh
+
+      - name: Releases에 올리기
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/make-dmg.sh --publish
+
+      - name: 시험으로 만든 것
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: skein-dmg
+          path: office-tauri/src-tauri/target/dmg/*
+          retention-days: 3

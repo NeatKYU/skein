@@ -9,7 +9,7 @@
 #
 # 판이 적힌 다섯 곳(package.json · package-lock.json · tauri.conf.json · Cargo.toml · Cargo.lock)을 같이 올리고
 # 「Skein X.Y.Z」 커밋과 `skein-vX.Y.Z` 태그(메시지 = 지난 태그 뒤로 이 판에 든 커밋 제목)를 단다. 푸시는 하지 않는다.
-# `v*` 태그는 egui 앱 ggl 것이라 (올리면 release.yml이 ggl을 빌드해 GitHub Releases에 올린다) Skein은 `skein-v`만 쓴다.
+# 태그는 `skein-v`만 쓴다 (`v0.1.0` · `v0.2.0`은 지운 옛 앱 ggl 것). 태그를 올리면 .github/workflows/release.yml이 dmg를 만들어 GitHub Releases에 올린다.
 # RELEASE_CO_AUTHOR 가 있으면 커밋 끝에 Co-Authored-By 줄로 붙인다.
 set -eu
 

@@ -190,7 +190,24 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 
 ## 설치
 
-아직 내려받는 판(`.dmg`)은 없어요. 이 맥에서 빌드해서 깔아요.
+Apple Silicon과 Intel 맥 모두 돼요. 터미널에 한 줄 붙여 넣으면 `/Applications/Skein.app`에 깔리고 바로 켜져요.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh
+```
+
+**업데이트**도 같은 줄이에요. 새 판으로 바꿔도 에이전트는 꺼지지 않아요.
+
+**dmg로 깔려면** [Releases](https://github.com/NeatKYU/skein/releases)에서 `Skein-…-macos-universal.dmg`를 받아 `Skein`을 `Applications`로 끌어다 놓아요.
+아직 애플 공증을 받지 않아서 처음 열 때 「Apple에서 확인할 수 없음」 창이 떠요. **완료**를 누르고 `시스템 설정 → 개인정보 보호 및 보안` 맨 아래에서 **그래도 열기**를 누르면, 다음부터는 그냥 열려요.
+
+처음 켜면 쓸 에이전트를 고르는 창이 뜨고 (이 맥에 깔린 것은 미리 켜져 있어요), 왼쪽 위 「프로젝트 추가」 단추로 폴더나 GitHub 저장소를 더하면 시작이에요.
+에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 새 판으로 바꿔도 기억해요.
+
+<details>
+<summary><b>소스에서 빌드하기</b></summary>
+<br>
+
 준비물은 Xcode 명령줄 도구(`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 18 이상이에요.
 
 ```sh
@@ -201,11 +218,10 @@ sh scripts/install-app.sh --release --open
 ```
 
 처음 빌드는 몇 분 걸려요. 끝나면 `/Applications/Skein.app`에 깔리고 뒤에서 켜져요.
-처음 켜면 쓸 에이전트를 고르는 창이 뜨고 (이 맥에 깔린 것은 미리 켜져 있어요), 왼쪽 위 「프로젝트 추가」 단추로 폴더나 GitHub 저장소를 더하면 시작이에요.
-에이전트가 바탕화면 · 문서 폴더를 열 때 macOS가 묻는 허락은 한 번만 하면 다시 깔아도 기억해요.
-
-**업데이트**는 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 다시 깔아도 에이전트는 꺼지지 않아요.
+새 판은 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 나눠 줄 `.dmg`는 `bash scripts/make-dmg.sh`로 만들어요.
 판은 `skein-v0.12.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+
+</details>
 
 <details>
 <summary><b>지우기</b></summary>
