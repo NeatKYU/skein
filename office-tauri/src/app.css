@@ -960,6 +960,10 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 .ag-term:focus-within { border-color: var(--line-2); }
 .agt { position: absolute; inset: 0; padding: 8px 4px 4px 10px; }
 .agt-screen { width: 100%; height: 100%; }
+/* 글자 뒤에 깔린 스크롤 판(xterm-viewport)은 바탕을 칠하지 않는다 (xterm이 inline으로 넣는 색을 지운다). 색을 칠하면 WebKit이 지난 대화 높이만큼
+   그림을 잡고 줄이 하나 늘 때마다 새로 잡아서, 로그가 흐르는 터미널 하나가 380~530MB까지 뛰었다 → 217~231MB (2026-12-30).
+   카드(--surface)와 대화창 테마(AgentTerminal.tsx)의 background가 같은 색이라 보이는 것은 그대로다: 둘은 늘 같이 바꾼다 */
+.agt-screen .xterm-viewport { background-color: transparent !important; }
 .agt-note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12.5px; pointer-events: none; }
 /* 다시 켜는 동안: 끝나 가는 옛 화면을 가린다 */
 .agt-note.over { z-index: 1; background: var(--surface); }
