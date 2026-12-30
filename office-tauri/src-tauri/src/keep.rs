@@ -2612,6 +2612,10 @@ impl Attached {
     }
 }
 
+/// 처음 붙을 때 새 키퍼를 기다리는 시간. 새 판으로 바뀌어 켜진 Skein은 키퍼도 새 판으로 바꾸는데(`revive_if_needed`),
+/// 이어 여는 탭이 그 사이에 붙으려다 못 붙고 「대화창을 열지 못했어요」로 남았다 (2026-12-30)
+const ATTACH_WAIT: Duration = Duration::from_secs(10);
+
 /// 키퍼에 붙기 요청을 보내고 답을 받는다
 fn open_attach(id: &str, rows: u16, cols: u16, dark: bool) -> Result<(UnixStream, BufReader<UnixStream>), String> {
     let mut stream = connect()?;
@@ -2627,7 +2631,13 @@ fn open_attach(id: &str, rows: u16, cols: u16, dark: bool) -> Result<(UnixStream
     Ok((stream, reader))
 }
 
+/// 키퍼는 있는데 그 자리가 없다 (판 4까지의 키퍼는 "창이 없어요"라고 답한다)
+fn no_slot(e: &str) -> bool {
+    e.ends_with("자리가 없어요") || e.ends_with("창이 없어요")
+}
+
 /// 자리에 붙는다. 나오는 글자(처음엔 지금 화면)는 `output`으로, 자리가 끝나거나 다시 붙지 못하면 `ended`를 한 번 부른다.
+/// 키퍼가 없으면 `ATTACH_WAIT`까지 기다렸다 붙으니 화면 스레드에서 부르지 않는다.
 pub fn attach(
     id: &str,
     rows: u16,
@@ -2636,7 +2646,13 @@ pub fn attach(
     output: impl Fn(Vec<u8>) + Send + 'static,
     ended: impl FnOnce() + Send + 'static,
 ) -> Result<Attached, String> {
-    let (stream, mut reader) = open_attach(id, rows, cols, dark)?;
+    let until = Instant::now() + ATTACH_WAIT;
+    let (stream, mut reader) = loop {
+        match open_attach(id, rows, cols, dark) {
+            Err(e) if !no_slot(&e) && Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            opened => break opened?,
+        }
+    };
     let link = Arc::new(Link { stream: Mutex::new(stream), size: Mutex::new((rows, cols)), closed: AtomicBool::new(false) });
     let id = id.to_string();
     let l = link.clone();
@@ -2669,8 +2685,7 @@ pub fn attach(
                         continue 'read;
                     }
                     // 새 키퍼가 떴는데 그 자리가 없다 (그동안 끝났다)
-                    // 판 4까지의 키퍼는 "창이 없어요"라고 답한다
-                    Err(e) if e.ends_with("자리가 없어요") || e.ends_with("창이 없어요") => break 'read,
+                    Err(e) if no_slot(&e) => break 'read,
                     Err(_) => {}
                 }
             }
@@ -3356,6 +3371,34 @@ mod tests {
         assert!(back.kind == "shell" && !back.title.is_empty(), "{back:?}");
         assert!(shown.contains("gap-6"), "키퍼가 없는 동안 나온 글자가 없어요");
         assert!(pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "같은 셸이어야 해요: {pids:?}");
+    }
+
+    /// 키퍼가 없는 동안 처음 붙어도 새 키퍼를 기다렸다 붙고 (새 판으로 켜진 앱이 키퍼를 바꾸는 사이에 연 탭), 없는 자리는 바로 알린다:
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test attaches_while_the_keeper_is_away -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn attaches_while_the_keeper_is_away() {
+        test_keep("away");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        let old = running().expect("키퍼");
+        unsafe { libc::kill(old.pid, libc::SIGKILL) };
+        assert!(wait_gone(old.pid, 3));
+        let back = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(1500));
+            revive_if_needed()
+        });
+        let t = Instant::now();
+        let got = attach(&id, 24, 80, true, |_| {}, || {}).map(|a| a.close());
+        let took = t.elapsed();
+        back.join().unwrap().expect("새 키퍼");
+        let t = Instant::now();
+        let none = attach("k999", 24, 80, true, |_| {}, || {}).map(|_| ());
+        let quick = t.elapsed();
+        kill(&id).ok();
+        stop();
+        println!("새 키퍼를 기다려 붙기 {took:?} {got:?}, 없는 자리 {quick:?} {none:?}");
+        assert!(got.is_ok() && took >= Duration::from_millis(1400), "{got:?} {took:?}");
+        assert!(none.is_err_and(|e| no_slot(&e)) && quick < Duration::from_secs(1), "{quick:?}");
     }
 
     /// 셸 번호가 `n`개 보일 때까지 (`echo "pid=$$."`의 친 줄이 아니라 나온 줄)

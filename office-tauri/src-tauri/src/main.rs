@@ -430,9 +430,10 @@ fn dock_badge(count: u32) {
 
 /// 에이전트 대화창을 연다 (키퍼 자리에 붙는다). 화면은 글자를 `term_next`로 가져간다.
 /// `cwd`를 주면 키퍼 대신 Skein 안에서 그 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널). 없는 폴더면 홈.
+/// 키퍼가 새 판으로 바뀌는 중이면 새 키퍼를 기다리므로 (`keep::attach`) 화면을 막지 않게 다른 스레드에서.
 #[tauri::command]
-fn term_open(
-    terms: tauri::State<term::Terms>,
+async fn term_open(
+    app: AppHandle,
     id: u32,
     pane: String,
     rows: u16,
@@ -440,14 +441,17 @@ fn term_open(
     cwd: Option<String>,
     dark: Option<bool>,
 ) -> Result<(), String> {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    let dir = cwd.as_ref().map(|c| if std::path::Path::new(c).is_dir() { c.clone() } else { home.clone() });
-    let target = match &dir {
-        Some(d) => term::Target::Shell(d),
-        None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
-        None => return Err(format!("에이전트 자리를 찾지 못했어요: {pane}")),
-    };
-    terms.open(id, target, rows, cols)
+    blocking(move || {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let dir = cwd.map(|c| if std::path::Path::new(&c).is_dir() { c } else { home });
+        let target = match &dir {
+            Some(d) => term::Target::Shell(d),
+            None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
+            None => return Err(format!("에이전트 자리를 찾지 못했어요: {pane}")),
+        };
+        app.state::<term::Terms>().open(id, target, rows, cols)
+    })
+    .await
 }
 
 /// 대화창에 쌓인 글자를 가져간다: 있으면 바로, 없으면 생길 때까지 (20초 넘게 없으면 빈 답, 화면은 다시 부른다).

@@ -319,10 +319,11 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
   /** 지금 붙은 것이 키퍼 자리다 (터미널 물음에 답하지 않는다) */
   const kept = useRef(false);
   const [state, setState] = useState<"opening" | "open" | "ended">("opening");
+  const [error, setError] = useState<string | null>(null);
   /** 다시 붙인 횟수 (같은 자리 번호로 다시 떴을 때) */
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (alive && state === "ended" && isKeep(pane)) setRound((r) => r + 1);
+    if (alive && (state === "ended" || error) && isKeep(pane)) setRound((r) => r + 1);
   }, [alive]);
   // 다시 켜기는 목록에서 사라지지 않아서 `alive`가 그대로다: 끝나면 여기서 다시 붙는다
   const wasRestarting = useRef(false);
@@ -330,7 +331,6 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
     if (wasRestarting.current && !restarting) setRound((r) => r + 1);
     wasRestarting.current = !!restarting;
   }, [restarting]);
-  const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   /** 파일을 대화창 위로 끌고 있다 */
   const [dropping, setDropping] = useState(false);
