@@ -56,6 +56,8 @@ import {
   TextSearch,
 } from "./icons";
 import { DiskItem } from "./disk";
+import { drafts } from "./chatDraft";
+import { toward, UpdateCard, UpdateDot, useUpdates, type Hold } from "./update";
 import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Project, Tab } from "./types";
 /** 할 일 (노션을 이었을 때만): 열 때 불러온다 */
 const TodoView = lazy(() => import("./Todo").then((m) => ({ default: m.TodoView })));
@@ -118,6 +120,9 @@ function savedLastGit(): string | null {
     return null;
   }
 }
+
+/** 새 판으로 바꾸고 다시 켤 때 넘기는 것 (`update.rs`가 `update-resume.json`에 적어 둔다): 앱을 끄면 잊던 탭과 채팅에 쓰던 글 */
+type Kept = { tabs: Tab[]; active: string | null; pinned: string[]; drafts: [string, string][] };
 
 const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`;
 
@@ -261,6 +266,8 @@ export default function App() {
   pinnedRef.current = pinned;
   /** 닫은 탭 (⇧⌘T · 탭 메뉴 「닫은 탭 다시 열기」, 새것이 끝, 20개까지): 그 탭, 있던 자리, 고정이었나, 파일이면 커서 줄 */
   const closedTabs = useRef<{ tab: Tab; at: number; pinned: boolean; line?: number }[]>([]);
+  /** 업데이트 뒤 되살렸는데 아직 안 연 파일 탭: 그 탭을 처음 볼 때 읽는다 (여럿이어도 켤 때 다 읽지 않게) */
+  const unread = useRef(new Map<string, FileRef>());
   /** 닫기 직전에 읽어 둔 파일 탭의 커서 줄 (편집기가 탭을 지운 뒤에 `removeTab`이 불려서 미리 읽는다) */
   const closingLine = useRef(new Map<string, number>());
   /** 프로젝트 추가 창 (도크의 프로젝트 추가 단추: 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
@@ -439,6 +446,7 @@ export default function App() {
   };
   const openFile = (f: FileRef) => {
     const key = fileKey(f);
+    unread.current.delete(key);
     addTab({ key, kind: "file", file: f });
     setEditorWanted(true);
     setPeek(null);
@@ -484,10 +492,48 @@ export default function App() {
     say(`${base(r)}는 노트 폴더라 파일 목록으로 열었어요`);
   };
   // 켤 때 열 탭 (설정). 미리보기 주소 값으로 연 때는 그 값을 따른다
+  // 새 판으로 바꾸고 켜졌으면 켤 때 열 탭 대신 끄기 전의 탭을 그대로
   useEffect(() => {
-    if ([...query.keys()].length) return;
-    if (getSettings().startTab === "git" && root) openGit(root);
+    void (async () => {
+      const got = await call<{ version: string; keep: Kept } | null>("update_resume").catch(() => null);
+      if (got) return resume(got.version, got.keep);
+      if ([...query.keys()].length) return;
+      if (getSettings().startTab === "git" && root) openGit(root);
+    })();
   }, []);
+  const resume = (version: string, k: Kept) => {
+    for (const [pane, text] of k.drafts) drafts.set(pane, text);
+    for (const t of k.tabs) if (t.kind === "file") unread.current.set(t.key, t.file);
+    tabsRef.current = k.tabs;
+    setTabs(k.tabs);
+    pinnedRef.current = new Set(k.pinned);
+    setPinned(pinnedRef.current);
+    setActive(k.active);
+    const now = k.tabs.find((t) => t.key === k.active);
+    if (now?.kind === "agent" || now?.kind === "term") focusTerm();
+    say(`Skein ${version}${toward(version)} 업데이트했어요`);
+  };
+  useEffect(() => {
+    const file = active && unread.current.get(active);
+    if (!file) return;
+    unread.current.delete(active);
+    setEditorWanted(true);
+    setRequest((r) => ({ ...file, key: active, n: (r?.n ?? 0) + 1 }));
+  }, [active, tabs]);
+  /** 새 판으로 다시 켜기 전에 기다릴 것: 저장 안 한 글, 키퍼가 쥐지 않아 앱과 같이 꺼지는 터미널 */
+  const holdRestart = (): Hold => {
+    const dirty = tabs.find((t) => flags[t.key]?.dirty);
+    if (dirty) return { tab: dirty.key, text: "파일을 저장하면 다시 켜져요" };
+    const shell = tabs.find((t) => t.kind === "term" && !isKeep(t.pane));
+    return shell ? { tab: shell.key, text: "터미널을 닫으면 다시 켜져요" } : null;
+  };
+  const keepTabs = (): Kept => ({
+    tabs: tabs.map((t) => (t.kind === "file" ? { ...t, file: { ...t.file, line: ws.current?.line(t.key) ?? unread.current.get(t.key)?.line } } : t)),
+    active,
+    pinned: [...pinned],
+    drafts: [...drafts],
+  });
+  const updating = useUpdates({ hold: holdRestart, keep: keepTabs });
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
   const openTodo = () => addTab({ key: "todo", kind: "todo" });
   /** 할 일 단축키: 깃 그래프처럼 보고 있으면 닫는다. 아직 아무것도 안 이었으면 잇는 곳으로 */
@@ -577,6 +623,7 @@ export default function App() {
       closedTabs.current = [...closedTabs.current.filter((c) => c.tab.key !== key), gone].slice(-20);
     }
     closingLine.current.delete(key);
+    unread.current.delete(key);
     if (pinnedRef.current.has(key)) {
       const next = new Set(pinnedRef.current);
       next.delete(key);
@@ -1248,8 +1295,8 @@ export default function App() {
   // 16px까지 내려야 사이가 넓어진 만큼을 메워 전보다 일찍 두 줄이 되지 않는다)
   const dotGroups = new Map<string, number>();
   for (const g of [...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]) dotGroups.set(g, (dotGroups.get(g) ?? 0) + 1);
-  // 로고 · 파일 · 찾기 · + · 여백 · 상태 줄(약 248px)
-  const dotRoom = winH - 248;
+  // 로고 · 파일 · 찾기 · + · 여백 · 상태 줄(약 248px), 새 판 아이콘이 떠 있으면 그 칸도
+  const dotRoom = winH - 248 - (updating ? 42 : 0);
   const dotsHigh = (size: number, cols: number) => {
     const rows = [...dotGroups.values()].reduce((sum, n) => sum + Math.ceil(n / cols), 0);
     return rows * size + (rows - dotGroups.size) * Math.round(size * 0.4) + Math.max(0, dotGroups.size - 1) * 15;
@@ -1329,6 +1376,7 @@ export default function App() {
           <div className="dock-body">
             {view === "agents" ? <AgentsPanel {...panelProps} bare /> : rootPanel(view)}
           </div>
+          <UpdateCard onTab={setActive} />
           <Splitter
             dir="x"
             label="옆 패널 너비"
@@ -1368,6 +1416,7 @@ export default function App() {
             {projectBtn}
           </div>
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
+          <UpdateDot onTab={setActive} />
         </nav>
       )}
       {!view && peek && (

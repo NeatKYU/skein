@@ -200,7 +200,8 @@ Apple Silicon과 Intel 맥 모두 돼요. 터미널에 한 줄 붙여 넣으면 
 curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh
 ```
 
-**업데이트**도 같은 줄이에요. 새 판으로 바꿔도 에이전트는 꺼지지 않아요.
+**업데이트**는 앱이 알려 줘요. 새 판이 나오면 왼쪽 목록 아래에 카드가 뜨고, 「업데이트」를 누르면 뒤에서 받은 뒤 Skein이 저절로 꺼졌다 켜져요.
+열어 둔 탭과 쓰던 글은 그대로 이어지고 에이전트는 꺼지지 않아요. 저장하지 않은 파일이 있으면 저장할 때까지 기다려요. 0.14.0까지의 판에는 이 카드가 없으니 위의 한 줄을 한 번 더 붙여 넣어 주세요.
 
 **dmg로 깔려면** [Releases](https://github.com/NeatKYU/skein/releases)에서 `Skein-…-macos-universal.dmg`를 받아 `Skein`을 `Applications`로 끌어다 놓아요.
 아직 애플 공증을 받지 않아서 처음 열 때 「Apple에서 확인할 수 없음」 창이 떠요. **완료**를 누르고 `시스템 설정 → 개인정보 보호 및 보안` 맨 아래에서 **그래도 열기**를 누르면, 다음부터는 그냥 열려요.

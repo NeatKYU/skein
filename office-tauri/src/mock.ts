@@ -713,6 +713,41 @@ const mockTerm = new Map<string, string>();
 /** 마지막으로 연 대화창 번호 */
 let lastTerm = 0;
 
+async function mockUpdate(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  const mode = new URLSearchParams(location.search).get("update");
+  if (cmd === "update_check") return mode && mode !== "done" ? "0.15.0" : null;
+  if (cmd === "update_resume")
+    return mode === "done"
+      ? {
+          version: "0.15.0",
+          keep: {
+            tabs: [
+              { key: "/r/README.md", kind: "file", file: { root: "/r", path: "README.md", line: 12 } },
+              { key: "agent:w1:p1", kind: "agent", id: "w1:p1", title: "", preview: false },
+              { key: "/r/src/App.tsx", kind: "file", file: { root: "/r", path: "src/App.tsx", line: 30 } },
+              { key: "settings", kind: "settings" },
+            ],
+            active: "/r/src/App.tsx",
+            pinned: ["/r/README.md"],
+            drafts: [["w1:p1", "쓰던 글"]],
+          },
+        }
+      : null;
+  if (cmd === "update_fetch") {
+    for (let pct = 0; pct <= 100; pct += 4) {
+      await new Promise((r) => setTimeout(r, 30));
+      if (pct >= 40 && (mode === "fail" || mode === "place")) throw { kind: mode === "fail" ? "net" : "place", text: "curl: (6) Could not resolve host" };
+      mockEmit("update-progress", pct);
+      if (mode === "get" && pct === 64) await new Promise(() => {});
+    }
+  }
+  if (cmd === "update_restart") {
+    (window as unknown as { __kept: unknown }).__kept = args?.keep;
+    return mode !== "busy";
+  }
+  return null;
+}
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -736,6 +771,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       });
     }, 2500);
   }
+  // 새 판 (update.tsx): update=new(받으면 끝까지) · get(64%에서 멈춤) · busy(도는 일이 있어 기다림) · fail(못 받음) · place(바꿀 수 없는 자리) · done(바꾸고 처음 켜짐)
+  if (cmd.startsWith("update_")) return mockUpdate(cmd, args) as Promise<T>;
   // 빈 화면 시작 화면 (mockUsage.ts): usage=wait|fail|empty
   if (cmd === "usage_get" || cmd === "usage_folders") return (await import("./mockUsage")).mockUsage(cmd) as Promise<T>;
   // 할 일 · 노션 (mockTodo.ts): todo=1|wait|login|empty, notion=new|ready|name|on …

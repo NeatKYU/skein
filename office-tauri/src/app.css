@@ -285,6 +285,27 @@ svg { flex: 0 0 auto; }
 .act:hover { background: var(--tab-hover); box-shadow: inset 0 0 0 1px var(--tab-edge-hover); color: var(--text); }
 .act.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 
+/* 새 판 (update.tsx): 펼친 도크 맨 아래 카드, 접은 도크면 아이콘 하나 */
+.up-card { flex: none; margin: 6px 8px 8px; padding: 10px 8px 10px 14px; border-radius: 14px; background: var(--surface-2); }
+.up-row { display: flex; align-items: center; gap: 8px; }
+.up-text { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; white-space: nowrap; }
+.up-text b { font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.up-text small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.up-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line-2); cursor: pointer; }
+.up-link:hover { color: var(--text); }
+.up-card .pill { flex: none; height: 26px; padding: 0 11px; }
+.up-card .pill.dark:hover { opacity: 0.88; }
+.up-x { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-left: -4px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.up-x:hover { background: var(--hover); color: var(--text); }
+.up-bar { height: 3px; margin: 9px 6px 1px 0; border-radius: 3px; background: var(--line); overflow: hidden; }
+.up-bar i { display: block; height: 100%; background: var(--brand); transform-origin: left; }
+/* 좁은 도크에서는 단추를 아랫줄로 */
+@container dock (max-width: 279px) {
+  .up-row { flex-wrap: wrap; }
+  .up-card .pill { order: 1; flex: 1 0 100%; justify-content: center; margin-right: 6px; }
+}
+.up-dot { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: var(--brand-soft); color: var(--brand-ink); cursor: pointer; }
+
 /* 접은 도크: 목록과 같은 순서 · 같은 묶음, 묶음 사이는 가는 선. 링 색 = 상태 (herdr 색), 허락 · 안 읽음은 모서리 작은 점. 굴러도 막대는 숨긴다 */
 .ad-dots {
   flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 7px;
@@ -1297,6 +1318,7 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
 :root[data-theme="dark"] .set-brand-icon { filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45)); }
 /* 글자 로고 그림은 높이의 17/22가 글자다 (scripts/make-wordmark.py) */
 .set-brand-word { width: auto; height: 44px; }
+.set-brand-v { align-self: flex-end; display: flex; gap: 10px; margin: 0 0 13px -6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .set-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .set-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
 .set-search {

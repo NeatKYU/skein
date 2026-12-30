@@ -27,6 +27,7 @@ mod models;
 mod pick;
 mod search;
 mod term;
+mod update;
 mod usage;
 mod notion;
 mod todo;
@@ -38,6 +39,7 @@ mod todo_text;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -59,6 +61,30 @@ where
     T: Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())?
+}
+
+/// 도중에 앱이 꺼지면 안 되는 일(저장, git, 받기, 로그인 · 계정 바꾸기, 할 일 상태 바꾸기)의 수. 새 판으로 저절로 다시 켤 때 이것이 0이 되기를 기다린다 (`update_restart`)
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+
+/// `blocking`과 같고, 도는 동안은 저절로 다시 켜지 않는다
+async fn working<T, F>(job: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    struct Count;
+    impl Drop for Count {
+        fn drop(&mut self) {
+            WORKING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    WORKING.fetch_add(1, Ordering::SeqCst);
+    let count = Count;
+    blocking(move || {
+        let _count = count;
+        job()
+    })
+    .await
 }
 
 impl Kick {
@@ -171,7 +197,7 @@ fn github_target(input: String) -> Option<github::Target> {
 /// `input`을 `parent`(없으면 ~/dev, 그것도 없으면 홈) 아래로 받는다. 진행은 "clone-progress"로 알린다
 #[tauri::command]
 async fn github_clone(app: AppHandle, input: String, parent: Option<String>) -> Result<github::Cloned, String> {
-    blocking(move || {
+    working(move || {
         let parent = github::parent_or_default(parent);
         let mut got = github::clone(&input, &parent, |p| {
             let _ = app.emit("clone-progress", p);
@@ -200,7 +226,7 @@ async fn github_status() -> Result<github::Status, String> {
 /// GitHub 로그인 (기기 코드). 일회용 코드는 "gh-login-code"로 알리고, 승인되면 계정 이름을 돌려준다
 #[tauri::command]
 async fn github_login(app: AppHandle) -> Result<String, String> {
-    blocking(move || {
+    working(move || {
         github::login(|c| {
             let _ = app.emit("gh-login-code", c);
         })
@@ -321,12 +347,12 @@ async fn todo_shot(id: String, name: String) -> Result<tauri::ipc::Response, Str
 /// 완료 체크. 온 곳의 상태까지 바꾼 다음 돌아온다
 #[tauri::command]
 async fn todo_check(id: String, on: bool) -> Result<todo::View, String> {
-    blocking(move || todo::check(&id, on).map(|_| todo::view())).await
+    working(move || todo::check(&id, on).map(|_| todo::view())).await
 }
 
 #[tauri::command]
 async fn todo_state(id: String, name: String) -> Result<todo::View, String> {
-    blocking(move || todo::choose_state(&id, &name).map(|_| todo::view())).await
+    working(move || todo::choose_state(&id, &name).map(|_| todo::view())).await
 }
 
 #[tauri::command]
@@ -371,13 +397,13 @@ async fn todo_started(id: String, pane: String, cwd: String, resumed: bool) -> R
 /// gh가 쓸 계정 바꾸기
 #[tauri::command]
 async fn github_switch(user: String) -> Result<(), String> {
-    blocking(move || github::switch(&user)).await
+    working(move || github::switch(&user)).await
 }
 
 /// 이 맥의 git도 gh 계정으로 GitHub에 로그인하게 하기 / 그 설정 걷기
 #[tauri::command]
 async fn github_git(on: bool) -> Result<(), String> {
-    blocking(move || github::set_git(on)).await
+    working(move || github::set_git(on)).await
 }
 
 /// GitHub에서 받을 곳: 지금 값(없으면 기본 자리)과, 고르기 창으로 바꾼 폴더 (그만두면 null)
@@ -503,7 +529,7 @@ fn mobile_relay(m: tauri::State<Mobile>, url: Option<String>) -> Result<mobile::
 #[tauri::command]
 async fn mobile_own_relay(app: AppHandle, m: tauri::State<'_, Mobile>) -> Result<mobile::Status, String> {
     let b = m.0.clone();
-    blocking(move || {
+    working(move || {
         b.make_own_relay(&|step| {
             let _ = app.emit("relay-setup", step);
         })
@@ -552,7 +578,7 @@ async fn git_graph(root: String, limit: usize) -> Result<git::Graph, String> {
 /// 고른 파일의 커밋 안 한 변경을 버린다 (새 파일은 휴지통으로)
 #[tauri::command]
 async fn git_discard(dir: String, paths: Vec<String>) -> Result<usize, String> {
-    blocking(move || git::discard(&dir, &paths)).await
+    working(move || git::discard(&dir, &paths)).await
 }
 
 /// 깃 그래프 머리의 단추 (풀, 푸시, 리모트 새로고침, 멈춘 작업 취소)
@@ -589,7 +615,7 @@ async fn git_checkouts(root: String, sha: String, label: Option<String>) -> Resu
 /// 저장소를 바꾸는 작업 하나 (체크아웃, 풀, 푸시, 머지 …)
 #[tauri::command]
 async fn git_run(root: String, op: ops::Op) -> Result<(), String> {
-    blocking(move || ops::run(&root, &op)).await
+    working(move || ops::run(&root, &op)).await
 }
 
 /// 새 태그 이름으로 쓸 수 없으면 그 까닭
@@ -771,6 +797,59 @@ async fn read_bytes(root: String, path: String) -> Result<tauri::ipc::Response, 
     blocking(move || files::read_bytes(&root, &path)).await.map(tauri::ipc::Response::new)
 }
 
+// ── 새 판 (update.rs, 화면은 update.tsx) ──
+/// 새 판이 나왔으면 그 번호 (켤 때와 세 시간마다 묻는다)
+#[tauri::command]
+async fn update_check() -> Result<Option<String>, String> {
+    blocking(update::check).await
+}
+
+/// 새 판을 받아 확인까지 해 둔다. 받은 %는 `update-progress`로
+#[tauri::command]
+async fn update_fetch(app: AppHandle, version: String) -> Result<(), update::Failed> {
+    let job = move || {
+        update::fetch(&version, |pct| {
+            let _ = app.emit("update-progress", pct);
+        })
+    };
+    tauri::async_runtime::spawn_blocking(job).await.map_err(|e| update::Failed { kind: "net", text: e.to_string() })?
+}
+
+#[tauri::command]
+fn update_cancel() {
+    update::cancel();
+}
+
+/// 받아 둔 판으로 바꾸고 다시 켠다. 끊으면 안 되는 일이 돌고 있으면 아무것도 안 하고 false (화면이 잠시 뒤 다시 부른다).
+/// `keep` = 새 앱이 이어 열 것 (탭 · 쓰던 글)
+#[tauri::command]
+async fn update_restart(app: AppHandle, keep: serde_json::Value) -> Result<bool, update::Failed> {
+    if WORKING.load(Ordering::SeqCst) > 0 {
+        return Ok(false);
+    }
+    let win = app.get_webview_window("main");
+    let front = win.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false));
+    let frame = win.as_ref().and_then(frame_of);
+    tauri::async_runtime::spawn_blocking(move || update::restart(keep, frame, front))
+        .await
+        .map_err(|e| update::Failed { kind: "place", text: e.to_string() })??;
+    app.exit(0);
+    Ok(true)
+}
+
+/// 업데이트하고 처음 켜졌으면 이어 열 것 (한 번만)
+#[tauri::command]
+fn update_resume() -> Option<update::Resume> {
+    update::resumed()
+}
+
+/// 창의 자리와 크기 (점 단위: 화면마다 배율이 달라도 그대로 돌려놓을 수 있게)
+fn frame_of(w: &tauri::WebviewWindow) -> Option<update::Frame> {
+    let k = w.scale_factor().ok()?;
+    let (at, size) = (w.outer_position().ok()?.to_logical::<f64>(k), w.inner_size().ok()?.to_logical::<f64>(k));
+    Some(update::Frame { x: at.x, y: at.y, w: size.width, h: size.height, fullscreen: w.is_fullscreen().unwrap_or(false) })
+}
+
 /// 마크다운 미리보기의 바깥 링크를 기본 브라우저(메일 앱)로 연다. 웹·메일 주소만 받는다.
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
@@ -786,25 +865,25 @@ async fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn write_file(root: String, path: String, text: String, expected: Option<u64>) -> Result<u64, String> {
-    blocking(move || files::write(&root, &path, &text, expected)).await
+    working(move || files::write(&root, &path, &text, expected)).await
 }
 
 /// 바깥(바탕화면·Finder)에서 파일 트리에 끌어 놓은 파일·폴더를 저장소의 그 폴더에 복사한다 (VS Code처럼, `files::copy_in`)
 #[tauri::command]
 async fn copy_in(root: String, dir: String, paths: Vec<String>, clash: String) -> Result<files::CopiedIn, String> {
-    blocking(move || files::copy_in(&root, &dir, &paths, &clash)).await
+    working(move || files::copy_in(&root, &dir, &paths, &clash)).await
 }
 
 /// 파일 트리의 새 파일 · 새 폴더 (`files::create`)
 #[tauri::command]
 async fn create_file(root: String, path: String, folder: bool) -> Result<(), String> {
-    blocking(move || files::create(&root, &path, folder)).await
+    working(move || files::create(&root, &path, folder)).await
 }
 
 /// 파일 트리 오른쪽 클릭 → 휴지통으로 옮기기 (`files::trash`)
 #[tauri::command]
 async fn trash_files(root: String, paths: Vec<String>) -> Result<(), String> {
-    blocking(move || files::trash(&root, &paths)).await
+    working(move || files::trash(&root, &paths)).await
 }
 
 #[tauri::command]
@@ -952,7 +1031,7 @@ async fn account_usage() -> Result<Vec<account::Account>, String> {
 /// 이 계정으로 바꾼다. 떠 있는 Claude는 다음 요청부터 새 계정을 쓴다.
 #[tauri::command]
 async fn account_use(n: usize) -> Result<String, String> {
-    blocking(move || account::switch(n)).await
+    working(move || account::switch(n)).await
 }
 
 /// 할 일(todo.rs)이 보는 에이전트 자리들
@@ -1071,7 +1150,8 @@ fn main() {
         let dir = Path::new(&home).join("Library/Application Support").join(&context.config().identifier);
         keep::set_dir(dir.clone());
         usage::set_dir(dir.clone());
-        todo::set_dir(dir);
+        todo::set_dir(dir.clone());
+        update::set_dir(dir);
     }
     // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
     if std::env::args().nth(1).as_deref() == Some("keep") {
@@ -1093,6 +1173,15 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.set_menu(menu(app.handle())?)?;
+            // 새 판으로 바꾸고 켜졌으면 창을 있던 자리에
+            if let (Some(f), Some(w)) = (update::wake(), app.get_webview_window("main")) {
+                if f.fullscreen {
+                    let _ = w.set_fullscreen(true);
+                } else {
+                    let _ = w.set_size(tauri::LogicalSize::new(f.w, f.h));
+                    let _ = w.set_position(tauri::LogicalPosition::new(f.x, f.y));
+                }
+            }
             let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("skein"));
             let (tx, rx) = mpsc::channel::<()>();
             app.manage(Current(Mutex::new(office::build())));
@@ -1185,6 +1274,11 @@ fn main() {
             read_bytes,
             bytes_at,
             open_url,
+            update_check,
+            update_fetch,
+            update_cancel,
+            update_restart,
+            update_resume,
             write_file,
             copy_in,
             create_file,

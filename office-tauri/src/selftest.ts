@@ -6,6 +6,7 @@
 // - office: 탭이 없을 때 바탕의 사무실에서 직원 수, 10초 동안 그린 장면 수, 첫 직원을 눌렀을 때 열린 탭을 적는다
 // - gitops: 깃 그래프에서 더블클릭 체크아웃, 오른쪽 클릭 메뉴 체크아웃, 태그 만들기 창 (임시 저장소에서만)
 // - preview: 연 마크다운을 미리보기로 바꿔 블록·코드 색·그림을 세고, ⇧⌘V와 그림 링크(그림 탭)를 눌러 본다
+// - update: 새 판 카드가 뜨면 「업데이트」를 누르고, 앱이 꺼질 때까지 카드의 글이 바뀌는 것을 적는다 (꼭 식별자를 바꾼 사본으로: CLAUDE.md). shell=1이면 터미널을 먼저 연다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
 import type { Terminal } from "@xterm/xterm";
 import { live as hooks, sentHooks, typed } from "./AgentTerminal";
@@ -135,6 +136,30 @@ async function realKeys(term: Terminal, write: (t: string) => Promise<void>) {
 export async function run(kind: string, log: string, q?: URLSearchParams) {
   const write = (text: string) => call<void>("dev_log", { path: log, text }).catch(() => {});
   await write(`== ${new Date().toLocaleTimeString("ko-KR")} ${kind}`);
+  if (kind === "update") {
+    // shell=1: 새 터미널을 열고 글을 쳐 둔다 (바꾼 뒤에도 같은 터미널이 이어지는지)
+    if (q?.get("shell") === "1") {
+      await sleep(3000);
+      document.querySelector<HTMLElement>(".tab-add")?.click();
+      await sleep(300);
+      [...document.querySelectorAll<HTMLElement>(".add-menu button")].find((b) => b.textContent?.includes("새 터미널"))?.click();
+      await sleep(6000);
+      hooks.term?.input("echo 살아-$((40+2))\r");
+    }
+    const card = () => document.querySelector<HTMLElement>(".up-card")?.innerText.replace(/\s*\n\s*/g, " | ") ?? "";
+    const until = performance.now() + 60_000;
+    while (!card() && performance.now() < until) await sleep(100);
+    await write(`  카드: ${card() || "안 떴어요"}`);
+    document.querySelector<HTMLElement>(".up-card .pill")?.click();
+    for (let last = ""; performance.now() < until; await sleep(50)) {
+      // 사본은 늘 처음 켠 것이라 「어떤 에이전트를 쓰세요?」 창이 뜬다 (늦게 뜨기도 한다). 열린 창이 있으면 다시 켜기를 기다린다
+      document.querySelector<HTMLElement>(".ag-go")?.click();
+      const now = card();
+      if (now !== last) await write(`  ${(performance.now() / 1000).toFixed(2)}초 ${now}`);
+      last = now;
+    }
+    return write("  앱이 안 꺼졌어요");
+  }
   if (kind === "jank") {
     await sleep(5000);
     let changes = 0;

@@ -2,7 +2,7 @@ Apple Silicon과 Intel 맥 모두 이 파일 하나로 깔아요.
 
 ## 설치
 
-**터미널 한 줄 (추천).** 경고 창 없이 깔리고 바로 켜져요. 새 판으로 바꿀 때도 같은 줄이에요.
+**터미널 한 줄 (추천).** 경고 창 없이 깔리고 바로 켜져요. 이미 쓰고 있으면 앱 왼쪽 아래에 뜨는 카드에서 「업데이트」만 누르면 돼요 (0.14.0까지는 이 줄로).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh

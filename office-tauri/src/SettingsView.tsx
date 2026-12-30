@@ -1,5 +1,7 @@
 // 설정 탭 (⌘,): 왼쪽 목차(묶음마다 아이콘) + 오른쪽에 고른 묶음. 위쪽 찾기 칸에 치면 모든 묶음에서 맞는 줄만 모아 보여 준다.
 // 바꾸면 바로 적용되고 이 컴퓨터에 남는다. 시안: 캔버스 "ggl 설정 화면 시안"의 A.
+import { version } from "../package.json";
+import { UpdateLine } from "./update";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
@@ -908,6 +910,7 @@ export default function SettingsView(props: Props) {
         <div className="set-brand">
           <img className="set-brand-icon" src={props.theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
           <img className="set-brand-word" src={props.theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />
+          <UpdateLine version={version} />
         </div>
         <header className="set-head">
           <h1>설정</h1>
