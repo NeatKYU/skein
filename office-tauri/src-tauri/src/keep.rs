@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::hold_proto as proto;
+use crate::steps::{Step, Track};
 
 /// 말하는 법이 바뀌면 올린다.
 /// 2: 같은 대화·같은 자리 번호로 띄우기(`spawn`의 session·id), 복구 기록(slots.json)
@@ -215,6 +216,9 @@ pub struct Info {
     /// 예전 키퍼는 안 보내서 0 (판은 그대로)
     #[serde(default)]
     pub bg: u32,
+    /// 여러 단계로 나눈 일의 지금 단계 (`steps.rs`, 2026-12-30). 일하는 중 · 허락 기다림일 때만. 예전 키퍼는 안 보낸다 (판은 그대로)
+    #[serde(default)]
+    pub step: Option<Step>,
 }
 
 // ── 틀 ──
@@ -385,6 +389,8 @@ struct State {
     unseen: bool,
     /// 화면 아래 줄로 본 뒤에서 도는 일의 수 (`detect::background`). 화면에서 다시 읽으니 기록 · 사진에는 안 남긴다
     bg: u32,
+    /// 화면에서 본 단계 줄 (`steps.rs`)
+    steps: Track,
     /// 마지막으로 자리에서 글자가 나온 때 (규칙이 없는 에이전트는 이것으로만 일함·쉼을 본다)
     last_out: Instant,
     /// 해석기에 넣은 바이트 수 (홀더의 바이트 위치와 같은 셈. 다시 붙거나 키퍼가 바뀌면 여기부터 받는다)
@@ -443,6 +449,8 @@ struct Snap {
     #[serde(default)]
     unseen: bool,
     agent_seen: bool,
+    #[serde(default)]
+    steps: Track,
 }
 
 struct Slot {
@@ -526,6 +534,7 @@ impl Slot {
             command: self.command.clone(),
             rules: self.rules.clone(),
             bg: if busy && !again { st.bg } else { 0 },
+            step: st.steps.now().filter(|_| busy && !again && at_work(&st.status)).cloned(),
         }
     }
 
@@ -555,6 +564,7 @@ impl Slot {
         st.dirty = false;
         let front = st.front;
         let mut bg = 0;
+        let mut looked = None;
         let next = if front > 0 && front != self.pid {
             let seen = if self.kind == "shell" {
                 None
@@ -562,7 +572,9 @@ impl Slot {
                 let screen = st.vt.screen().contents();
                 let cb = st.vt.callbacks();
                 bg = crate::detect::background(self.rules_id(), &screen);
-                crate::detect::read(self.rules_id(), &cb.title, &cb.progress, &screen)
+                let seen = crate::detect::read(self.rules_id(), &cb.title, &cb.progress, &screen);
+                looked = Some(screen);
+                seen
             } else {
                 activity(&st)
             };
@@ -575,7 +587,8 @@ impl Slot {
             // 에이전트가 끝나고 셸만 남았다
             "unknown".to_string()
         };
-        let changed = next != st.status || bg != st.bg;
+        let stepped = looked.is_some_and(|screen| st.steps.look(&screen, at_work(&next)));
+        let changed = next != st.status || bg != st.bg || stepped;
         st.bg = bg;
         let fresh = next == "done" && !st.unseen;
         if fresh {
@@ -610,6 +623,10 @@ impl Slot {
         if data.contains(&b'\r') {
             let mut st = self.state.lock_ok();
             st.asked = true;
+            // 쉬는 에이전트에 새 일을 시켰다 (허락에 답하거나 일하는 중에 덧붙인 말은 하던 일이 이어진다)
+            if !at_work(&st.status) {
+                st.steps.asked();
+            }
             // 답했으면 본 것이다 (끝남 표시는 다음 상태 매기기가 바꾼다)
             let was = st.unseen;
             st.unseen = false;
@@ -1165,10 +1182,14 @@ impl Slot {
     }
 }
 
-fn codex_session(cwd: &str, since: u64, taken: &[String]) -> Option<String> {
-    let home = std::env::var_os("CODEX_HOME")
+fn codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"));
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"))
+}
+
+fn codex_session(cwd: &str, since: u64, taken: &[String]) -> Option<String> {
+    let home = codex_home();
     // 가장 최근 날짜 폴더 둘 (자정을 넘긴 대화)
     let sorted = |dir: &std::path::Path| {
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -1301,6 +1322,11 @@ fn settle(prev: &str, seen: Option<crate::detect::Seen>, asked: bool, unseen: bo
     .to_string()
 }
 
+/// 일하는 중이거나 그 일의 허락을 기다린다
+fn at_work(status: &str) -> bool {
+    matches!(status, "working" | "blocked")
+}
+
 /// 키퍼가 띄운 Claude에만 붙이는 설정 (`--settings <파일>`): SessionStart 훅이 새 대화 번호를 키퍼에 알린다.
 /// 사용자 설정의 훅은 그대로 돈다 (설정 파일들의 훅은 합쳐진다). 훅은 nc로 소켓에 두 줄을 보낸다: 요청, 훅이 받은 JSON.
 fn claude_settings() -> Result<String, String> {
@@ -1315,7 +1341,16 @@ fn claude_settings() -> Result<String, String> {
         std::fs::write(&hook, script).map_err(|e| format!("훅을 쓰지 못했어요: {e}"))?;
     }
     let command = format!("/bin/sh {}", quote(&hook.to_string_lossy()));
-    let settings = json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }] } });
+    // 진행 단계 (`steps.rs`): 켜고 끄는 것은 훅이 볼 때마다 정한다 (떠 있는 Claude도 다음 말부터 따른다)
+    let steps = dir.join("claude-steps.sh");
+    if std::fs::read_to_string(&steps).ok().as_deref() != Some(crate::steps::CLAUDE_HOOK) {
+        std::fs::write(&steps, crate::steps::CLAUDE_HOOK).map_err(|e| format!("훅을 쓰지 못했어요: {e}"))?;
+    }
+    let tell = format!("/bin/sh {}", quote(&steps.to_string_lossy()));
+    let settings = json!({ "hooks": {
+        "SessionStart": [{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }],
+        "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": tell, "timeout": 5 }] }],
+    } });
     let file = dir.join("claude-settings.json");
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
@@ -1458,6 +1493,9 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
         }
         kind @ ("claude" | "codex") => {
             let mut args = base.clone();
+            if kind == "codex" {
+                args.splice(0..0, crate::steps::codex_args(&dir(), &codex_home(), std::path::Path::new(&cwd), &base));
+            }
             match (kind, session.clone()) {
                 // 아무 말도 안 한 대화는 기록이 없어서 `--resume`이 「No conversation found」로 끝나고 셸만 남는다: 같은 번호의 새 대화로
                 ("claude", Some(s)) if req.revive && crate::activity::transcript(&s).is_none() => {
@@ -1487,7 +1525,8 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
         _ => {
             let program = program.as_deref().unwrap_or_default();
             let line: Vec<String> = std::iter::once(program.to_string()).chain(base.iter().map(|a| quote(a))).collect();
-            line_args.extend(["-l".into(), "-i".into(), "-c".into(), format!("{}; exec {} -l", line.join(" "), quote(&shell))]);
+            let env = if req.kind == "copilot" { crate::steps::copilot_env(&dir(), &shell) } else { String::new() };
+            line_args.extend(["-l".into(), "-i".into(), "-c".into(), format!("{env}{}; exec {} -l", line.join(" "), quote(&shell))]);
         }
     }
     let program = std::iter::once(shell.clone()).chain(line_args).collect::<Vec<_>>();
@@ -1605,6 +1644,7 @@ fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             asked: false,
             unseen: false,
             bg: 0,
+            steps: Track::default(),
             last_out: Instant::now(),
             offset: 0,
             quiet_until: 0,
@@ -1985,6 +2025,7 @@ fn retire_now() {
             asked: st.asked,
             unseen: st.unseen,
             agent_seen: st.agent_seen,
+            steps: st.steps.clone(),
         };
         if let Ok(text) = serde_json::to_vec(&snap) {
             let tmp = holders_dir().join(format!("{}.snap.tmp", p.id));
@@ -2124,6 +2165,7 @@ fn adopt_one(
                 st.asked = s.asked;
                 st.unseen = s.unseen || st.status == "done";
                 st.agent_seen = s.agent_seen;
+                st.steps = s.steps;
                 st.offset = s.offset;
                 false
             }
@@ -2550,6 +2592,11 @@ pub fn write(id: &str, data: &str) -> Result<(), String> {
 pub fn screen(id: &str, ansi: bool) -> Result<String, String> {
     let v = request(json!({ "op": "screen", "id": id, "ansi": ansi }), Duration::from_secs(3))?;
     Ok(v["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// 진행 단계 보기를 켜고 끈다 (`steps.rs`). 키퍼를 거치지 않고 앱 데이터 폴더의 파일로 (키퍼와 훅이 그때그때 본다)
+pub fn tell_steps(on: bool) -> Result<(), String> {
+    crate::steps::set(&dir(), on)
 }
 
 /// Skein에서 그 에이전트를 봤다 (끝남 → 쉼)
@@ -3114,6 +3161,90 @@ mod tests {
         if kind == "claude" {
             assert!(cleared.is_some(), "/clear 뒤 새 대화 번호가 안 왔어요 (SessionStart 훅)");
         }
+    }
+
+    /// 진행 단계(`steps.rs`): 진짜 에이전트에 네 단계짜리 일을 시키면 단계가 1부터 차례로 오고, 끝나거나 짧은 물음에는 없는지.
+    /// 그 폴더에 `step-a.txt` 같은 작은 파일을 만든다. `GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<버려도 되는 믿는 폴더>
+    /// GGL_KEEP_AGENT=claude GGL_KEEP_ARGS="--model sonnet --permission-mode acceptEdits" cargo test reads_steps_from_a_real_agent -- --ignored --nocapture`
+    /// Codex는 `-m <모델> -a never -s workspace-write -c check_for_update_on_startup=false -c features.hooks=false`, Copilot은 `--allow-tool=write`
+    #[test]
+    #[ignore]
+    fn reads_steps_from_a_real_agent() {
+        let cwd = std::env::var("GGL_KEEP_CWD").expect("GGL_KEEP_CWD");
+        let kind = std::env::var("GGL_KEEP_AGENT").unwrap_or_else(|_| "claude".into());
+        let args: Vec<String> = std::env::var("GGL_KEEP_ARGS").unwrap_or_default().split_whitespace().map(String::from).collect();
+        test_keep("steps");
+        tell_steps(true).unwrap();
+        let started = Instant::now();
+        let id = spawn_agent(&kind, &cwd, &args, None, None, None).expect("에이전트 자리");
+        let mut log = Vec::new();
+        let mut ok = false;
+        // 입력칸이 보일 때까지. Copilot은 처음 보는 폴더를 믿을지 묻는다 (이번 한 번만 = 맨 위)
+        for _ in 0..80 {
+            std::thread::sleep(Duration::from_millis(500));
+            let shown = screen(&id, false).unwrap_or_default();
+            if kind == "copilot" && shown.contains("trust") && shown.contains("❯ 1. Yes") {
+                write(&id, "\r").unwrap();
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+            let idle = list().unwrap().iter().any(|p| p.id == id && p.status == "idle");
+            // 입력칸: Claude ❯, Codex ›, Copilot ┃
+            if idle && shown.lines().any(|l| l.trim_start().starts_with(['❯', '›', '┃'])) {
+                ok = true;
+                break;
+            }
+        }
+        // 시킨 일이 끝날 때까지 본 단계들
+        let mut run = |ask: &str, secs: u64| {
+            std::thread::sleep(Duration::from_secs(2));
+            log.push(format!("{:>6.1}s  >> {ask}", started.elapsed().as_secs_f32()));
+            write(&id, ask).unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+            write(&id, "\r").unwrap();
+            let (mut steps, mut last, mut worked): (Vec<Step>, _, _) = (Vec::new(), String::new(), false);
+            let until = Instant::now() + Duration::from_secs(secs);
+            while Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(100));
+                let Some(p) = list().unwrap().into_iter().find(|p| p.id == id) else { break };
+                let now = format!("{} · {:?}", p.status, p.step.as_ref().map(|s| format!("{}/{} {}", s.at, s.of, s.what)));
+                if now != last {
+                    log.push(format!("{:>6.1}s  {now}", started.elapsed().as_secs_f32()));
+                    last = now;
+                }
+                worked = worked || p.status == "working";
+                if let Some(s) = p.step {
+                    assert!(at_work(&p.status));
+                    if steps.last().is_none_or(|l| (l.at, l.of) != (s.at, s.of)) {
+                        steps.push(s);
+                    }
+                }
+                if worked && p.status == "done" {
+                    return Some(steps);
+                }
+                // 허락을 묻는 창이 떴다: 아무것도 누르지 않고 그만둔다
+                if p.status == "blocked" {
+                    break;
+                }
+            }
+            None
+        };
+        let (mut long, mut short) = (None, None);
+        if ok {
+            long = run("step-a.txt에 1을 적고, step-b.txt에 2를 적고, step-c.txt에 둘의 합을 적고, 마지막에 셋을 읽어서 맞는지 확인해 줘. 셸 명령 말고 파일 도구로, 네 단계로 하나씩 해 줘", 90);
+        }
+        if long.is_some() {
+            short = run("1+1은? 숫자만 답해", 60);
+        }
+        let shown = screen(&id, false).unwrap_or_default();
+        let _ = kill(&id);
+        std::thread::sleep(Duration::from_millis(1000));
+        stop();
+        println!("{kind}:\n{}\n마지막 화면:\n{shown}", log.join("\n"));
+        assert!(ok, "입력칸이 안 떴어요");
+        let long = long.expect("일을 끝까지 못 했어요");
+        assert!(long.len() >= 3 && long.windows(2).all(|w| w[0].at < w[1].at), "단계가 차례로 안 왔어요: {long:?}");
+        assert_eq!(short, Some(Vec::new()), "짧은 물음에는 단계가 없어야 해요");
     }
 
     /// 키퍼에 Claude를 띄우고 짧은 일을 시켜 대화 기록을 만든다

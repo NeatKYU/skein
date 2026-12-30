@@ -865,6 +865,13 @@ export default function SettingsView(props: Props) {
           desc: "Claude 에이전트를 채팅처럼 읽어요. 끄면 터미널. 허락·고르는 창은 터미널에서 답해요",
           node: <Toggle on={s.labChat} onChange={(labChat) => setSettings({ labChat })} label="채팅 보기" />,
         },
+        {
+          key: "lab-steps",
+          title: "진행 단계 보기",
+          words: "진행률 단계 링 퍼센트 몇 번째 실험",
+          desc: "여러 단계로 나눈 일이 몇 번째인지 링에 보여요. 새로 띄운 Claude·Codex·Copilot부터예요",
+          node: <Toggle on={s.labSteps} onChange={(labSteps) => setSettings({ labSteps })} label="진행 단계 보기" />,
+        },
       ],
     },
     {

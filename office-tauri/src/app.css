@@ -549,6 +549,16 @@ svg { flex: 0 0 auto; }
   background: radial-gradient(circle closest-side, transparent 56%, var(--glow) 66%, color-mix(in srgb, var(--glow) 38%, transparent) 79%, transparent 100%);
 }
 .ad-dot.on .sd-ring { background: radial-gradient(circle closest-side, transparent 56%, var(--glow) 66%, transparent 84%); }
+/* 진행 단계 (steps.tsx, 실험실, 2026-12-30): 상태 링을 단계 수만큼 나누고 지금 단계까지 링 색, 남은 단계는 회색.
+   맥박은 링 바깥에만 옅게 (링과 같은 색이라 겹치면 채운 칸과 남은 칸이 같아 보인다) */
+.step-ring { position: absolute; display: block; overflow: visible; pointer-events: none; }
+.step-ring .left { stroke: var(--line-2); }
+:root[data-theme="dark"] .step-ring .left { stroke: #5b606a; }
+.steps > svg:not(.step-ring) { position: relative; }
+.rm.steps, .ad-dot.steps { box-shadow: none; }
+.ad-dot.steps.on { box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--brand); }
+.rm.steps .sd-ring { background: radial-gradient(circle closest-side, transparent 66%, color-mix(in srgb, var(--glow) 62%, transparent) 69%, color-mix(in srgb, var(--glow) 24%, transparent) 82%, transparent 100%); }
+.ad-dot.steps .sd-ring { background: radial-gradient(circle closest-side, transparent 72%, color-mix(in srgb, var(--glow) 62%, transparent) 75%, color-mix(in srgb, var(--glow) 24%, transparent) 86%, transparent 100%); }
 /* 밝은 바탕에서는 같은 빛이 더 진해 보여서 한 단계 옅게 */
 :root:not([data-theme="dark"]) .sd-ring { --glow-mix: 70%; }
 :root:not([data-theme="dark"]) .rm .sd-ring, :root:not([data-theme="dark"]) .ad-dot .sd-ring { --glow: color-mix(in srgb, var(--ring) var(--glow-mix), transparent); }

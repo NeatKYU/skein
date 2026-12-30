@@ -42,7 +42,8 @@ const OFFICE: Office = {
   rooms: [
     {
       id: "w1:p1",
-      lead,
+      // 단계는 실험실 › 진행 단계 보기를 켰을 때만 보인다 (미리보기 주소 값 steps=1)
+      lead: { ...lead, step: { at: 2, of: 5, what: "링 그리기" } },
       desks: [
         { ...lead, id: "w1:p1/agent-a1", title: "에이전트 그래프 화면 만들기", pane: null, mem_mb: null, session: null },
         { ...lead, id: "w1:p1/agent-a2", title: "깃 그래프 레인 옮기기", pane: null, mem_mb: null, session: null },
@@ -52,10 +53,10 @@ const OFFICE: Office = {
     },
   ],
   shared: [
-    desk("w2:p1", "worker01 디바이스팜 빌드", "Sun-Onboarding", "working", 360),
-    desk("w3:pP", "BFF 서버 동기화", "freezz-web-server", "blocked", 470),
+    desk("w2:p1", "worker01 디바이스팜 빌드", "Sun-Onboarding", "working", 360, { step: { at: 7, of: 12, what: "폰에 설치하기" } }),
+    desk("w3:pP", "BFF 서버 동기화", "freezz-web-server", "blocked", 470, { step: { at: 3, of: 4, what: "서버에 올리기" } }),
     desk("w4:p1", "토스 디바이스 연동", "Sun-Onboarding", "done", 730),
-    desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", session: null }),
+    desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", session: null, step: { at: 9, of: 16, what: "웹훅 서명 시험" } }),
     desk("w2:p6", "안드로이드 예약 화면", "Sun-Onboarding", "idle", 750),
     desk("w3:p0", "예약후 이용 안내 문구", "freezz-web-client", "idle", 820),
     // 쉬는데 뒤에서 명령 하나 · Monitor 하나가 돈다 (뒤로 돌린 일)
@@ -878,6 +879,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     focus: null,
     accounts: ACCOUNTS,
     cursor_scale: 2.56, // 커서를 키운 맥
+    tell_steps: null,
     disk_free: { free: 56_180_933_824, total: 494_384_795_648 },
     account_usage: ACCOUNTS,
     account_use: "work@example.com 계정으로 바꿨어요",

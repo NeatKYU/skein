@@ -6,7 +6,7 @@
 // 상태 이름은 온 곳의 것 그대로. 완료는 사람이 체크할 때만 (운영은 사용자가 직접 올린다).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ago, inBackground, Loading, RowMark } from "./agents";
+import { ago, Loading, RowMark } from "./agents";
 import { GithubMark, JiraMark, NotionMark } from "./brandIcons";
 import { call } from "./bridge";
 import { Check, ChevronDown, Close, Gear, Message, OutLink, Spinner } from "./icons";
@@ -227,7 +227,7 @@ function Row({ t, mark, now, due, on, onPick, act, p }: RowProps) {
         {isReview(t) && <small className="td-kind">리뷰</small>}
         {t.isNew && <b className="td-new">NEW</b>}
         {!checked && t.due !== due && (t.due ? <Due due={t.due} now={now} /> : t.source !== "github" && <span className="td-due none">마감 없음</span>)}
-        {lead && <RowMark kind={lead.kind} status={lead.status} bg={inBackground(lead)} />}
+        {lead && <RowMark of={lead} />}
       </button>
     </div>
   );

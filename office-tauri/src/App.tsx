@@ -8,7 +8,7 @@ import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, inBackground, isKeep, Loading, mb, resetAgentOrder, RestartItem, RowMark, shellName, useMenuBox, useShowBusy, type Asking } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, RestartItem, RowMark, shellName, useMenuBox, useShowBusy, type Asking } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -362,6 +362,10 @@ export default function App() {
     };
   }, []);
   const settings = useSettings();
+  // 진행 단계 보기: 에이전트에게 단계 줄을 적어 달라고 알릴지 (Rust `steps.rs`). 못 적으면 링만 예전 그대로다
+  useEffect(() => {
+    call("tell_steps", { on: settings.labSteps }).catch((e) => console.error("진행 단계", e));
+  }, [settings.labSteps]);
   // 할 일 (노션): 이은 표가 있으면 도크에 단추가 생기고, 다 끊으면 탭도 닫는다
   const [todos, setTodos] = useTodos(allRoots);
   const todoOn = todos?.on;
@@ -1064,6 +1068,8 @@ export default function App() {
       }
       // 실험실 › 채팅 보기를 이번 실행에만 켠다 (chat=1, 설정에 남기지 않는다)
       if (q.get("chat") === "1") setSettings({ labChat: true }, { save: false });
+      // 실험실 › 진행 단계 보기 (steps=1, 이번 실행에만)
+      if (q.get("steps") === "1") setSettings({ labSteps: true }, { save: false });
       if (q.get("motion") === "off") stopMotion();
       if (q.get("motion") === "always") alwaysMove();
       if (q.get("fps")) setFps(Number(q.get("fps")));
@@ -1528,7 +1534,7 @@ export default function App() {
   const markOf = (t: Tab) => {
     if (t.kind !== "agent") return tabIcon(t);
     const lead = agents.find((a) => a.lead.id === t.id)?.lead;
-    return lead ? <RowMark kind={lead.kind} status={lead.status} bg={inBackground(lead)} /> : <Terminal size={13} />;
+    return lead ? <RowMark of={lead} /> : <Terminal size={13} />;
   };
   const carried = (from: Carried["from"], t: Tab, el: Element | null): Carried => ({ from, tab: t, mark: markOf(t), name: tabTitle(t), el });
   const gripFor = (t: Tab) =>

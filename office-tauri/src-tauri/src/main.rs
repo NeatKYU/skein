@@ -26,6 +26,7 @@ mod payroll;
 mod models;
 mod pick;
 mod search;
+mod steps;
 mod term;
 mod update;
 mod usage;
@@ -109,6 +110,12 @@ async fn disk_free() -> Result<Option<disk::Disk>, String> {
 #[tauri::command]
 fn cursor_scale() -> f64 {
     cursor::scale()
+}
+
+/// 설정 › 실험실 › 진행 단계 보기: 앱을 켤 때와 바꿀 때마다 부른다. 에이전트에게 단계 줄을 적어 달라고 알릴지 정한다 (`steps.rs`)
+#[tauri::command]
+fn tell_steps(on: bool) -> Result<(), String> {
+    keep::tell_steps(on)
 }
 
 /// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 자리를 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 자리 id를 돌려준다.
@@ -1220,6 +1227,7 @@ fn main() {
             office,
             disk_free,
             cursor_scale,
+            tell_steps,
             seen,
             notify,
             notify_sound,

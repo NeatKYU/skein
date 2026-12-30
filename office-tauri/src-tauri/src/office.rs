@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::steps::Step;
 use crate::{keep, payroll};
 
 /// 마지막 팀원이 끝난 뒤 방을 남겨 두는 시간
@@ -71,6 +72,8 @@ pub struct Desk {
     /// 뒤에서 도는 일의 수 (뒤로 돌린 명령 · Monitor · Codex background terminal, 2026-12-17). 쉬는 중이어도 0이 아니면 목록이
     /// 쉬는 중과 다르게 그린다. 팀원은 0
     pub bg: u32,
+    /// 여러 단계로 나눈 일의 지금 단계 (키퍼가 화면에서 읽는다, `steps.rs`). 팀원은 없다
+    pub step: Option<Step>,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +109,7 @@ struct Seat {
     mem_mb: Option<u32>,
     /// 뒤에서 도는 일의 수 (키퍼가 화면 아래 줄로 본 것)
     bg: u32,
+    step: Option<Step>,
 }
 
 /// 키퍼 자리의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
@@ -137,6 +141,7 @@ pub fn build() -> Office {
             session: p.session.clone(),
             mem_mb: Some(payroll::round_mb(p.procs.iter().map(|&pid| payroll::footprint(pid)).sum())),
             bg: p.bg,
+            step: p.step.clone(),
         })
         .collect();
     let projects = claude_projects();
@@ -176,6 +181,7 @@ pub fn build() -> Office {
             mem_mb: a.mem_mb,
             session: a.session.clone(),
             bg: a.bg,
+            step: a.step.clone(),
         };
         let recent_done =
             helpers.iter().filter(|h| !h.live && now.duration_since(h.last).unwrap_or_default() < ROOM_GRACE).count();
@@ -196,6 +202,7 @@ pub fn build() -> Office {
                 mem_mb: None,
                 session: None,
                 bg: 0,
+                step: None,
             })
             .collect();
         office.rooms.push(Room { id: a.pane.clone(), done_helpers: recent_done, lead, desks });

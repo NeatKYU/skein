@@ -43,6 +43,8 @@ export type Settings = {
   notifyMuted: string[];
   /** 실험실 › 채팅 보기 (2026-12-16): Claude 에이전트 탭을 대화 기록으로 그린 말풍선으로 읽는다 (`ChatView.tsx`) */
   labChat: boolean;
+  /** 실험실 › 진행 단계 보기 (2026-12-30): 에이전트가 단계를 나눠 일하면 상태 링을 단계 수만큼 나눠 채운다 (`steps.tsx`) */
+  labSteps: boolean;
   /** 왼쪽 에이전트가 가끔 하는 일을 혼잣말 말풍선으로 (2026-12-16, `chatter.tsx`) */
   chatter: boolean;
   /** 아래 상태 줄에 이 맥에 남은 저장공간 (2026-12-17, `disk.tsx`). 보고 싶은 사람만 켠다: 끄면 묻지도 않는다 */
@@ -72,6 +74,7 @@ export const DEFAULTS: Settings = {
   notifySound: "Glass",
   notifyMuted: [],
   labChat: false,
+  labSteps: false,
   chatter: true,
   showDisk: false,
   scrollPastEnd: true,
@@ -131,6 +134,7 @@ function load(): Settings {
     s.notifyMuted = Array.isArray(muted) ? muted.filter((m): m is string => typeof m === "string") : [];
     if (typeof s.notifySound !== "string") s.notifySound = DEFAULTS.notifySound;
     if (typeof s.labChat !== "boolean") s.labChat = DEFAULTS.labChat;
+    if (typeof s.labSteps !== "boolean") s.labSteps = DEFAULTS.labSteps;
     if (typeof s.chatter !== "boolean") s.chatter = DEFAULTS.chatter;
     if (typeof s.showDisk !== "boolean") s.showDisk = DEFAULTS.showDisk;
     if (typeof s.scrollPastEnd !== "boolean") s.scrollPastEnd = DEFAULTS.scrollPastEnd;

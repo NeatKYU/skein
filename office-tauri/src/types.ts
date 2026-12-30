@@ -41,7 +41,12 @@ export type Desk = {
   session: string | null;
   /** 뒤에서 도는 일의 수 (Claude의 뒤로 돌린 명령 · Monitor, Codex background terminal). 쉬는 중이어도 0이 아니면 쉬는 중과 다르게 그린다 */
   bg?: number;
+  /** 여러 단계로 나눈 일의 지금 단계 (키퍼가 화면에서 읽는다, Rust `steps.rs`). 일하는 중 · 허락 기다림일 때만 */
+  step?: Step | null;
 };
+
+/** `of`개 가운데 `at`번째 단계, `what` = 무엇을 하나 */
+export type Step = { at: number; of: number; what: string };
 
 /** 팀원을 띄운 에이전트(팀장)와 그 팀원들 */
 export type Room = {

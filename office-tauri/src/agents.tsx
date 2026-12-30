@@ -10,6 +10,7 @@ import { AskCard } from "./askCard";
 import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
 import { useSpeech } from "./chatter";
+import { StepRing, stepText, useStep } from "./steps";
 import { grab, lift, outOfList, type Carried } from "./tiles";
 import {
   Bell,
@@ -247,9 +248,12 @@ export function StatusIcon({ status, small }: { status: Status; small?: boolean 
  * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄은 아이콘을 옅게.
  * 전에는 상태 점과 회사 아이콘이 따로 서서 한 줄에 표시가 둘이었다. 맥박은 링이 링 색으로 퍼진다 (일하는 중 · 안 읽음 · 허락 기다림).
  */
-export function RowMark({ kind, status, bg, big }: { kind: Kind; status: Status; bg?: boolean; big?: boolean }) {
+export function RowMark({ of, big }: { of: Desk; big?: boolean }) {
+  const { kind, status } = of;
+  const step = useStep(of);
   return (
-    <span className={`rm ${status}${bg ? " bg" : ""}${big ? " big" : ""}`}>
+    <span className={`rm ${status}${inBackground(of) ? " bg" : ""}${big ? " big" : ""}${step ? " steps" : ""}`}>
+      {step && <StepRing step={step} size={big ? 44 : 22} rw={big ? 3 : 2} />}
       <KindMark kind={kind} size={big ? 26 : 13} />
       {!big && PULSE.has(status) && <PulseRing />}
       {(status === "blocked" || status === "done") && <i className={`rm-bd ${status}`} />}
@@ -820,13 +824,14 @@ function Dot(
   const d = props.agent.lead;
   const say = useSpeech(d.id);
   const team = props.agent.helpers.length ? ` · 팀원 ${props.agent.helpers.length}` : "";
+  const step = useStep(d);
   return (
     <button
       type="button"
       role="listitem"
-      className={`ad-dot ${d.status}${inBackground(d) ? " bg" : ""}${props.on ? " on" : ""}`}
+      className={`ad-dot ${d.status}${inBackground(d) ? " bg" : ""}${props.on ? " on" : ""}${step ? " steps" : ""}`}
       data-chat-id={d.id}
-      title={say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}${inBackground(d) ? ` · ${deskStatusText(d)}` : ""}`}
+      title={step ? `${d.title}\n${stepText(step)}` : say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}${inBackground(d) ? ` · ${deskStatusText(d)}` : ""}`}
       aria-label={`${d.title} · ${props.group} · ${deskStatusText(d)}${team}`}
       onMouseDown={(e) => grabOut(e, (el) => props.carry(d, el))}
       onClick={() => props.onSelect(d.id, false)}
@@ -836,6 +841,7 @@ function Dot(
         props.onMenu(new DOMRect(e.clientX, e.clientY, 0, 0));
       }}
     >
+      {step && <StepRing step={step} size={props.size} rw={2} out={2} />}
       <KindMark kind={d.kind} size={markSize(props.size)} />
       {PULSE.has(d.status) && <PulseRing />}
       {/* 말하는 동안은 상태 점 자리에 작은 말풍선이 잠깐 (2026-12-16 「말풍선이 점 위로 나와서 이상한데 점 대체해서 잠깐」) */}
@@ -937,6 +943,7 @@ function AgentRows(props: RowsProps) {
   const { agent, selected, onSelect, errors, ending, onGrab, dragged } = props;
   const { lead, helpers } = agent;
   const say = useSpeech(lead.id);
+  const step = useStep(lead);
   const pane = lead.pane;
   const open = (id: string, pin: boolean) => !dragged?.current && onSelect(id, pin);
   return (
@@ -949,9 +956,9 @@ function AgentRows(props: RowsProps) {
           onDoubleClick={() => open(lead.id, true)}
           onMouseDown={onGrab}
           data-chat-id={lead.id}
-          title={`${lead.title} · ${kindLabel(lead.kind)} · ${deskStatusText(lead)}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
+          title={step ? stepText(step) : `${lead.title} · ${kindLabel(lead.kind)} · ${deskStatusText(lead)}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
-          <RowMark kind={lead.kind} status={lead.status} bg={inBackground(lead)} />
+          <RowMark of={lead} />
           <span className="row-main">
             {say ? (
               <span className="row-say" key={say}>
@@ -1164,7 +1171,7 @@ export function EndAsk(props: { of: Agent; restart?: boolean; box: React.Ref<HTM
   return (
     <AskCard
       box={props.box}
-      icon={<RowMark big kind={of.lead.kind} status={of.lead.status} bg={inBackground(of.lead)} />}
+      icon={<RowMark big of={of.lead} />}
       title={of.lead.title}
       sub={sub}
       onClose={props.onClose}
