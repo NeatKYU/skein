@@ -1,6 +1,7 @@
 #!/bin/bash
 # 다른 맥에 나눠 줄 Skein을 만든다: Apple Silicon + Intel 겸용 앱을 정식 설정으로 빌드해 .dmg와 .zip으로 묶는다.
 #   bash scripts/make-dmg.sh             → 빌드 + 묶기 (이 맥에 깔린 Skein은 건드리지 않는다)
+#   bash scripts/make-dmg.sh --no-build  → 이미 빌드한 두 칩의 실행 파일로 묶기만 (몇 초)
 #   bash scripts/make-dmg.sh --publish   → 이미 만든 것을 GitHub Releases에 올린다 (skein-v<판> 태그가 먼저 올라가 있어야 한다)
 # 보통은 손으로 부르지 않는다: skein-v<판> 태그를 올리면 .github/workflows/release.yml이 GitHub에서 둘을 차례로 부른다.
 #
@@ -33,20 +34,26 @@ if [[ ${1:-} == --publish ]]; then
   gh release create "$TAG" "$OUT/$NAME.dmg" "$OUT/$NAME.zip" -R "$REPO" \
     --verify-tag --latest --title "Skein $VERSION" --notes-file "$notes"
   exit 0
-elif [[ $# -gt 0 ]]; then
-  echo "모르는 값: $1 (--publish만 받아요)" >&2
+elif [[ $# -gt 0 && $1 != --no-build ]]; then
+  echo "모르는 값: $1 (--no-build, --publish만 받아요)" >&2
   exit 2
 fi
 
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-npx tauri build --bundles app --target universal-apple-darwin
-
-APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Skein.app"
-# 홀더(skein-hold)가 빠졌으면 직접 넣고, 두 실행 파일 모두 두 칩용인지 본다
-if [[ ! -x $APP/Contents/MacOS/skein-hold ]]; then
-  lipo -create -output "$APP/Contents/MacOS/skein-hold" \
-    src-tauri/target/{aarch64,x86_64}-apple-darwin/release/skein-hold
+UNI="src-tauri/target/universal-apple-darwin/release"
+if [[ ${1:-} != --no-build ]]; then
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin
+  npx tauri build --no-bundle --target universal-apple-darwin
 fi
+# tauri는 주 실행 파일(skein)만 두 칩용으로 합치고 홀더(skein-hold)는 합치지 않아서, 한 번에 묶으면
+# 「skein-hold does not exist」로 멈춘다 (2026-12-30). 그래서 빌드와 묶기를 나누고 그 사이에 홀더를 합친다
+mkdir -p "$UNI"
+for bin in skein skein-hold; do
+  lipo -create -output "$UNI/$bin" src-tauri/target/{aarch64,x86_64}-apple-darwin/release/$bin
+done
+npx tauri bundle --bundles app --target universal-apple-darwin
+
+APP="$UNI/bundle/macos/Skein.app"
+# 두 실행 파일 모두 두 칩용인지 본다
 for bin in skein skein-hold; do
   lipo "$APP/Contents/MacOS/$bin" -verify_arch arm64 x86_64 || { echo "$bin 이 겸용이 아니에요" >&2; exit 1; }
 done
