@@ -1226,18 +1226,20 @@ export default function App() {
     </div>
   );
   // 접은 도크의 동그라미: 처음엔 한 줄, 창 높이에 다 안 들어가면 두 줄 (2026-12-16 「엄청 많아지면 두 줄로, 처음부터 두 줄로 나오지 말고」).
-  // 한 칸 = 동그라미 + 그 0.3배 사이 · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
+  // 한 칸 = 동그라미 + 그 0.4배 사이(맥박의 빛과 고름 고리가 옆 동그라미에 닿지 않게) · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
   // 2026-12-16 다시 「접으면 메뉴도 한 줄, 가로 길이를 줄이고, 에이전트가 너무 많아지면 두 줄로 유동적으로」:
-  // 처음엔 동그라미 한 줄(도크 60px). 26px부터 18px까지 줄여 보고 그래도 넘치면 두 줄(도크 80px, 24 또는 20px)
+  // 처음엔 동그라미 한 줄(도크 60px). 22px부터 16px까지 줄여 보고 그래도 넘치면 두 줄(도크 80px, 20 또는 18px)
+  // (2026-12-30 「접었을때 에이전트 아이콘 전체적으로 조금 작게」: 전에는 26 ~ 18px, 두 줄이면 24 또는 20px.
+  // 16px까지 내려야 사이가 넓어진 만큼을 메워 전보다 일찍 두 줄이 되지 않는다)
   const dotCount = agents.length + office.shells.length;
   const dotGroups = new Set([...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]).size;
   // 로고 · + · 여백 · 상태 줄(약 170px)
   const dotRoom = winH - 170;
-  const dotsHigh = (size: number, cols: number) => Math.ceil(dotCount / cols) * (size + Math.round(size * 0.3)) + Math.max(0, dotGroups - 1) * 15;
-  let dotSize = 26;
-  while (dotSize > 18 && dotsHigh(dotSize, 1) > dotRoom) dotSize -= 2;
+  const dotsHigh = (size: number, cols: number) => Math.ceil(dotCount / cols) * (size + Math.round(size * 0.4)) + Math.max(0, dotGroups - 1) * 15;
+  let dotSize = 22;
+  while (dotSize > 16 && dotsHigh(dotSize, 1) > dotRoom) dotSize -= 2;
   const dotsTwo = dotsHigh(dotSize, 1) > dotRoom;
-  if (dotsTwo) dotSize = dotsHigh(24, 2) <= dotRoom ? 24 : 20;
+  if (dotsTwo) dotSize = dotsHigh(20, 2) <= dotRoom ? 20 : 18;
 
   /** 옆 패널 에이전트 목록과 접은 도크의 동그라미가 같이 받는 것 */
   const panelProps: React.ComponentProps<typeof AgentsPanel> = {

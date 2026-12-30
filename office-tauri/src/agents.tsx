@@ -695,13 +695,15 @@ export function AgentsPanel(props: PanelProps) {
 
 /**
  * 옆 패널을 접으면 도크 가운데에 서는 작은 동그라미 (2026-12-16 시안 2-e 고침). 처음엔 한 줄, 창 높이에 다 안 들어가면
- * 26px부터 18px까지 줄이고 그래도 넘치면 두 줄 (「처음부터 두 줄로 나오지 말고」, 크기 · 줄 수는 App이 정한다).
+ * 22px부터 16px까지 줄이고 그래도 넘치면 두 줄 (「처음부터 두 줄로 나오지 말고」, 크기 · 줄 수는 App이 정한다).
  * 목록과 같은 순서 · 같은 묶음이고, 묶음 사이는 가는 선. 링 색 = 상태, 허락 기다림 · 안 읽음은 모서리의 작은 점.
+ * 일하는 중 · 안 읽음 · 허락 기다림은 목록 줄과 같은 맥박이 뛴다 (2026-12-30 「펄스 효과 넣어줘」).
  * 이름 옆 상태 · 시간 글자는 없다 (「쉼 4분째 이런 거 필요없고」): 이름과 프로젝트는 올리면 말풍선으로.
  * 누르면 그 에이전트 탭, 두 번 누르면 고정 탭, 오른쪽 클릭은 목록 줄의 … 메뉴와 같다.
  */
 export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) {
   const { office, agents, selected } = props;
+  const size = props.size ?? 22;
   const [order] = useOrder();
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
   const { groups, shellsOf, groupNames } = groupAgents(office, agents, props.projects, order);
@@ -720,7 +722,8 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
       role="list"
       aria-label="에이전트"
       onScroll={() => setMenu(null)}
-      style={{ "--ds": `${props.size ?? 26}px` } as React.CSSProperties}
+      // --dg = 맥박의 빛이 동그라미 밖으로 나가는 만큼 (정수로: 소수면 빛이 한쪽으로 쏠린다)
+      style={{ "--ds": `${size}px`, "--dg": `${-Math.round(size * 0.32)}px` } as React.CSSProperties}
     >
       {shown.length === 0 && (
         <span className="ad-empty" title="에이전트가 없어요">
@@ -734,7 +737,7 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
             {groups.get(name)!.map((a) => (
               <Dot
                 key={a.lead.id}
-                size={props.size ?? 26}
+                size={size}
                 agent={a}
                 group={name}
                 on={lead === a.lead.id}
@@ -754,7 +757,7 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
                   aria-label={`${what} · ${name}`}
                   onClick={() => props.onOpenShell(sh)}
                 >
-                  <Terminal size={12} />
+                  <Terminal size={markSize(size)} />
                 </button>
               );
             })}
@@ -765,6 +768,9 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
     </div>
   );
 }
+
+/** 동그라미 안 그림의 크기. 짝수로: 홀수면 동그라미 가운데에서 반 픽셀 비켜 선다 */
+const markSize = (dot: number) => Math.round(dot * 0.27) * 2;
 
 /** 접은 도크의 동그라미 하나. 허락 · 안 읽음은 바깥 모서리의 작은 점 (2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
 function Dot(props: { agent: Agent; size: number; group: string; on: boolean; onSelect: (id: string, pin: boolean) => void; onMenu: (at: DOMRect) => void }) {
@@ -786,7 +792,8 @@ function Dot(props: { agent: Agent; size: number; group: string; on: boolean; on
         props.onMenu(new DOMRect(e.clientX, e.clientY, 0, 0));
       }}
     >
-      <KindMark kind={d.kind} size={Math.round(props.size / 2)} />
+      <KindMark kind={d.kind} size={markSize(props.size)} />
+      {PULSE.has(d.status) && <PulseRing />}
       {/* 말하는 동안은 상태 점 자리에 작은 말풍선이 잠깐 (2026-12-16 「말풍선이 점 위로 나와서 이상한데 점 대체해서 잠깐」) */}
       {say ? <i className="ad-say" /> : (d.status === "blocked" || d.status === "done") && <i className={`ad-bd ${d.status}`} />}
     </button>

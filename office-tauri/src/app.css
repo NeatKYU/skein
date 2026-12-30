@@ -277,11 +277,11 @@ svg { flex: 0 0 auto; }
 .ad-dots::-webkit-scrollbar { display: none; }
 .ad-group { display: flex; flex-direction: column; align-items: center; gap: 7px; }
 .ad-sep { width: 40px; height: 1px; background: var(--line); }
-.ad-grid { display: grid; grid-template-columns: var(--ds, 26px); gap: calc(var(--ds, 26px) * 0.3); }
-.ad-grid.two { grid-template-columns: repeat(2, var(--ds, 26px)); }
+.ad-grid { display: grid; grid-template-columns: var(--ds, 22px); gap: calc(var(--ds, 22px) * 0.4); }
+.ad-grid.two { grid-template-columns: repeat(2, var(--ds, 22px)); }
 .ad-dot {
   --ring: var(--st-idle); --rw: 1.5px;
-  position: relative; display: grid; place-items: center; width: var(--ds, 26px); height: var(--ds, 26px); padding: 0; border: 0; border-radius: 50%;
+  position: relative; display: grid; place-items: center; width: var(--ds, 22px); height: var(--ds, 22px); padding: 0; border: 0; border-radius: 50%;
   background: var(--surface); box-shadow: 0 0 0 var(--rw) var(--ring); cursor: pointer;
 }
 .ad-dot.working { --ring: var(--st-work); --rw: 2px; }
@@ -293,13 +293,13 @@ svg { flex: 0 0 auto; }
 .ad-dot:hover { background: var(--hover); }
 .ad-dot.on { box-shadow: 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--surface), 0 0 0 6px var(--brand); }
 /* 허락 · 안 읽음 점: 7px, 동그라미 바깥 모서리 (아이콘을 가리지 않게, 2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
-.ad-bd { position: absolute; right: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
+.ad-bd { position: absolute; z-index: 1; right: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
 .ad-bd.done { background: var(--st-done); }
 /* 말하는 중 (chatter.tsx): 상태 점 자리에 작은 말풍선이 잠깐 (점을 대신한다), 올리면 그 말 */
-.ad-say { position: absolute; right: -5px; top: -5px; width: 11px; height: 9px; border-radius: 5px 5px 5px 1px; background: var(--text-2); box-shadow: 0 0 0 2px var(--surface); animation: say-pop 0.22s ease; }
+.ad-say { position: absolute; z-index: 1; right: -5px; top: -5px; width: 11px; height: 9px; border-radius: 5px 5px 5px 1px; background: var(--text-2); box-shadow: 0 0 0 2px var(--surface); animation: say-pop 0.22s ease; }
 @keyframes say-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 :root.still .ad-say { animation: none; }
-.ad-shell { --ring: var(--line-2); --rw: 1px; border-radius: 8px; color: var(--muted); }
+.ad-shell { --ring: var(--line-2); --rw: 1px; border-radius: calc(var(--ds, 22px) * 0.3); color: var(--muted); }
 .ad-shell.ad-run { color: var(--brand); }
 .ad-empty { color: var(--muted); font-size: 11px; }
 
@@ -505,9 +505,16 @@ svg { flex: 0 0 auto; }
   --glow: var(--ring); inset: -6px;
   background: radial-gradient(circle closest-side, transparent 50%, var(--glow) 62%, color-mix(in srgb, var(--glow) 38%, transparent) 76%, transparent 100%);
 }
+/* 접은 도크의 동그라미도 같은 맥박 (2026-12-30). 링이 동그라미 바깥에 있어서(목록은 안쪽) 빛이 그만큼 밖에서 시작하고,
+   줄 사이가 좁아서 동그라미 크기를 따라 줄어 옆 동그라미까지 번지지 않는다. 고른 것은 상태 링과 고름 고리 사이만 빛난다 (고리 색이 묻히지 않게) */
+.ad-dot .sd-ring {
+  --glow: var(--ring); inset: var(--dg, -7px);
+  background: radial-gradient(circle closest-side, transparent 56%, var(--glow) 66%, color-mix(in srgb, var(--glow) 38%, transparent) 79%, transparent 100%);
+}
+.ad-dot.on .sd-ring { background: radial-gradient(circle closest-side, transparent 56%, var(--glow) 66%, transparent 84%); }
 /* 밝은 바탕에서는 같은 빛이 더 진해 보여서 한 단계 옅게 */
 :root:not([data-theme="dark"]) .sd-ring { --glow-mix: 70%; }
-:root:not([data-theme="dark"]) .rm .sd-ring { --glow: color-mix(in srgb, var(--ring) var(--glow-mix), transparent); }
+:root:not([data-theme="dark"]) .rm .sd-ring, :root:not([data-theme="dark"]) .ad-dot .sd-ring { --glow: color-mix(in srgb, var(--ring) var(--glow-mix), transparent); }
 :root:not([data-theme="dark"]) .sd .sd-ring { --glow: color-mix(in srgb, var(--st-work) var(--glow-mix), transparent); }
 :root:not([data-theme="dark"]) .sd.done .sd-ring { --glow: color-mix(in srgb, var(--st-done) var(--glow-mix), transparent); }
 :root:not([data-theme="dark"]) .sd.blocked .sd-ring { --glow: color-mix(in srgb, var(--st-ask) var(--glow-mix), transparent); }
