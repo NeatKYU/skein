@@ -16,6 +16,8 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 누가 일하고 누가 나를 기다리는지 한눈에 보고, 맡은 업무를 대화로 바로 시키는 macOS 앱.<br>
 **앱을 꺼도, 뒤에서 도는 키퍼를 `kill -9`로 죽여도 에이전트는 하던 일을 계속해요.**
 
+<sub>skein은 실타래예요. 에이전트 · 파일 · 편집기 · 깃을 한데 모으되, 로고의 세 가닥처럼 엉키지 않게.</sub>
+
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#설치) [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app) [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org) [![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev) [![폰 앱 Flutter](https://img.shields.io/badge/%ED%8F%B0%20%EC%95%B1-Flutter-02569B?logo=flutter&logoColor=white)](#폰-앱-설치)
 
 [왜 Skein인가](#왜-skein인가) · [기능](#기능) · [설치](#설치) · [처음 써 보기](#처음-써-보기) · [단축키](#단축키) · [구조](#구조) · [개발](#개발)
@@ -330,4 +332,5 @@ npx wrangler deploy             # 내 계정에 올리고, 나온 주소를 설�
   폰 앱의 Claude · Codex 아이콘(`office-tauri/mobile/assets/brand/`)도 같은 그림이에요
 - 파일 아이콘: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT)
 - 터미널 화면 해석: [vt100](https://crates.io/crates/vt100) 0.18.1 (MIT), 고친 사본은 `office-tauri/src-tauri/vendor/vt100/`
+- 로고 글자: [Lexend](https://github.com/googlefonts/lexend) (SIL OFL 1.1), 글꼴 파일 없이 글자 모양만 `office-tauri/scripts/make-wordmark.py`에
 - 폰 앱 터미널 글꼴: [D2Coding](https://github.com/naver/d2-coding-font) 1.4.0 (NAVER, SIL OFL 1.1), `office-tauri/mobile/assets/fonts/`
