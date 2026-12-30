@@ -1257,7 +1257,8 @@ export default function App() {
   let dotSize = 22;
   while (dotSize > 16 && dotsHigh(dotSize, 1) > dotRoom) dotSize -= 2;
   const dotsTwo = dotsHigh(dotSize, 1) > dotRoom;
-  if (dotsTwo) dotSize = dotsHigh(20, 2) <= dotRoom ? 20 : 18;
+  // 두 줄이면 위 아이콘 셋도 두 칸이라(`.dock-acts`) 46px를 덜 쓴다
+  if (dotsTwo) dotSize = dotsHigh(20, 2) <= dotRoom + 46 ? 20 : 18;
 
   /** 옆 패널 에이전트 목록과 접은 도크의 동그라미가 같이 받는 것 */
   const panelProps: React.ComponentProps<typeof AgentsPanel> = {
@@ -1355,15 +1356,17 @@ export default function App() {
             {menuDot}
           </button>
           {/* 파일 · 찾기는 접은 채로 옆에 카드로 잠깐 연다. 에이전트 단추는 없다: 아래 동그라미가 에이전트다 */}
-          <div className="dock-peeks" data-peek="">
-            <ActButton on={peek === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
-              <Files size={18} />
-            </ActButton>
-            <ActButton on={peek === "search"} label={`파일 내용 찾기${hint("findFiles")}`} onClick={() => (peek === "search" ? setPeek(null) : openSearch())}>
-              <TextSearch size={18} />
-            </ActButton>
+          <div className="dock-acts">
+            <div className="dock-peeks" data-peek="">
+              <ActButton on={peek === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
+                <Files size={18} />
+              </ActButton>
+              <ActButton on={peek === "search"} label={`파일 내용 찾기${hint("findFiles")}`} onClick={() => (peek === "search" ? setPeek(null) : openSearch())}>
+                <TextSearch size={18} />
+              </ActButton>
+            </div>
+            {projectBtn}
           </div>
-          {projectBtn}
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
         </nav>
       )}
