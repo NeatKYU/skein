@@ -16,6 +16,10 @@ const AgentTerminal = lazy(() => import("./AgentTerminal"));
 // 그 뒤 잠깐 둔 아래 상태 줄 칸은 「그냥 아래쪽에 채팅 터미널은 없애줘」로 뺐다 (2026-12-16)
 const ChatView = lazy(() => import("./ChatView"));
 
+/** 에이전트가 끝난 자리의 안내 (칸이 여럿이면 머리 말풍선에) */
+export const goneNote = (pane: string | null) =>
+  pane ? "에이전트가 끝나서 그 자리의 터미널이에요. 여기서 다시 claude를 켜면 에이전트로 돌아와요" : "이 에이전트는 끝났어요. 탭을 닫아도 돼요.";
+
 type Props = {
   agent: Agent | null;
   /** 탭을 열 때의 제목. 에이전트가 끝나도 남는다. */
@@ -56,9 +60,7 @@ export default function AgentTab(props: Props) {
         <header className="ag-head">
           <span className="ag-title">
             <b>{props.title}</b>
-            <span>
-              {pane ? "에이전트가 끝나서 그 자리의 터미널이에요. 여기서 다시 claude를 켜면 에이전트로 돌아와요" : "이 에이전트는 끝났어요. 탭을 닫아도 돼요."}
-            </span>
+            <span>{goneNote(pane)}</span>
           </span>
           <span className="state shell">터미널</span>
         </header>

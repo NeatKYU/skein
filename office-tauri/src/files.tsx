@@ -6,6 +6,7 @@ import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
 import { ChevronDown, ChevronRight, FileIcon, Folder, Plus, Refresh, Search, Trash } from "./icons";
 import { hint } from "./shortcuts";
+import { grab, outOfList, type Carried } from "./tiles";
 import type { Changed, Project } from "./types";
 
 export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -41,9 +42,10 @@ const TreeNode = memo(function TreeNode(props: {
   menuPath: string | null;
   onToggle: (dir: string) => void;
   onOpen: (path: string) => void;
+  onGrab: (e: React.MouseEvent, path: string) => void;
   onMenu: (path: string, dir: boolean, at: DOMRect) => void;
 }) {
-  const { node, prefix, depth, expanded, active, changed, changedDirs, dropDir, menuPath, onToggle, onOpen, onMenu } = props;
+  const { node, prefix, depth, expanded, active, changed, changedDirs, dropDir, menuPath, onToggle, onOpen, onGrab, onMenu } = props;
   const menu = (path: string, dir: boolean) => (e: React.MouseEvent) => {
     e.preventDefault();
     onMenu(path, dir, new DOMRect(e.clientX, e.clientY, 0, 0));
@@ -86,6 +88,7 @@ const TreeNode = memo(function TreeNode(props: {
             type="button"
             className={`tr file${active === f ? " on" : ""}${letter ? ` ch-${letter}` : ""}${menuPath === f ? " menu-on" : ""}`}
             style={filePad}
+            onMouseDown={(e) => onGrab(e, f)}
             onClick={() => onOpen(f)}
             onContextMenu={menu(f, false)}
             title={f}
@@ -109,6 +112,8 @@ type TreeProps = {
   /** 지금 편집기에서 보고 있는 이 저장소 안의 파일 */
   active: string | null;
   onOpen: (path: string) => void;
+  /** 파일 줄을 가운데로 끌면 칸이 된다 (tiles.tsx) */
+  carry: (path: string, el: Element) => Carried;
   onQuick: () => void;
   onRefresh: () => void;
   /** 새로 읽기를 눌러서 읽는 중 */
@@ -219,6 +224,15 @@ export function FilesPanel(props: TreeProps) {
     setMenu((m) => (m?.start ? null : { path: "", dir: true, at, start: "file" }));
   };
   const onMenu = useMemo(() => (path: string, dir: boolean, at: DOMRect) => setMenu({ path, dir, at }), []);
+  const carry = useRef(props.carry);
+  carry.current = props.carry;
+  const onGrab = useMemo(
+    () => (e: React.MouseEvent, path: string) => {
+      const el = e.currentTarget;
+      grab(e, () => carry.current(path, el), outOfList(el));
+    },
+    [],
+  );
 
   return (
     <section className={`pane files${drag?.dir === "" ? " drop-on" : ""}`} aria-label="파일" data-drop="">
@@ -303,6 +317,7 @@ export function FilesPanel(props: TreeProps) {
             dropDir={drag?.dir ?? null}
             menuPath={menu?.path ?? null}
             onToggle={toggle}
+            onGrab={onGrab}
             onOpen={onOpen}
             onMenu={onMenu}
           />

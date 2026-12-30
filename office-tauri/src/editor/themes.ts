@@ -159,7 +159,11 @@ const SELECTION = [
   ".cm-content ::selection",
 ].join(", ");
 
+/** 한 번 만든 것을 다시 쓴다: 만들 때마다 CodeMirror가 같은 스타일을 화면에 덧붙이고 치우지 않는다 */
+const themes = new WeakMap<Palette, Extension>();
 export function themeExtension(p: Palette): Extension {
+  const made = themes.get(p);
+  if (made) return made;
   const view = EditorView.theme(
     {
       "&": {
@@ -206,7 +210,9 @@ export function themeExtension(p: Palette): Extension {
     },
     { dark: p.dark },
   );
-  return [view, syntaxHighlighting(highlightStyle(p))];
+  const theme = [view, syntaxHighlighting(highlightStyle(p))];
+  themes.set(p, theme);
+  return theme;
 }
 
 const styles = new WeakMap<Palette, HighlightStyle>();

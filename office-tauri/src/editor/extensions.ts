@@ -46,17 +46,16 @@ import { which } from "../shortcuts";
 import { findWidget, openReplace } from "./find";
 import { linkNames, noteFiles } from "./notes";
 
-export type FileInfo = { root: string; path: string; abs: string };
+/** 어느 파일인지 (`key` = 그 파일의 탭 열쇠). 편집기가 칸마다 하나씩이라 키와 바뀜이 어느 파일 것인지 여기서 안다 */
+export type FileInfo = { key: string; root: string; path: string; abs: string };
 export const fileInfo = Facet.define<FileInfo, FileInfo | null>({ combine: (v) => v[0] ?? null });
 
-/** 편집기 밖(Workspace)이 정하는 동작. 키를 누르거나 글이 바뀌면 부른다. */
+/** 편집기 밖(docs.ts)이 정하는 동작. 키를 누르거나 글이 바뀌면 부른다. */
 export const actions = {
-  save: () => {},
-  quickOpen: () => {},
-  closeTab: () => {},
+  save: (_file: FileInfo) => {},
   zoom: (_step: number) => {},
   toggleWrap: () => {},
-  changed: (_state: EditorState, _docChanged: boolean) => {},
+  changed: (_file: FileInfo, _state: EditorState, _docChanged: boolean) => {},
 };
 
 /** 언어 서버가 붙어 있는 파일 (lsp_sync가 true를 준 파일의 절대 경로) */
@@ -262,7 +261,8 @@ const editorShortcuts = keymap.of([
   {
     any: (view, e) => {
       const id = which(e, false);
-      if (id === "save") actions.save();
+      const file = view.state.facet(fileInfo);
+      if (id === "save") file && actions.save(file);
       else if (id === "find") openSearchPanel(view);
       else if (id === "replace") openReplace(view);
       else return false;
@@ -281,10 +281,16 @@ const vscodeKeys = keymap.of([
   { key: "Mod--", run: () => (actions.zoom(-1), true), preventDefault: true },
 ]);
 
+/** 한 번 만든 것을 다시 쓴다: 만들 때마다 CodeMirror가 같은 스타일을 화면에 덧붙이고 치우지 않는다 (themes.ts도) */
+const fontThemes = new Map<number, Extension>();
 export function fontTheme(size: number): Extension {
-  return EditorView.theme({
+  const made = fontThemes.get(size);
+  if (made) return made;
+  const theme = EditorView.theme({
     ".cm-scroller": { fontSize: `${size}px`, fontFamily: '"SF Mono", ui-monospace, Menlo, monospace', lineHeight: "1.6" },
   });
+  fontThemes.set(size, theme);
+  return theme;
 }
 
 /** 들여쓰기: 탭으로 시작하는 줄이 많으면 탭, 아니면 가장 작은 공백 수 (없으면 2칸) */
@@ -370,7 +376,7 @@ export function createState(o: StateOptions): EditorState {
       fontSlot.of(fontTheme(o.font)),
       o.readOnly ? EditorState.readOnly.of(true) : [],
       EditorView.updateListener.of((u) => {
-        if (u.docChanged || u.selectionSet) actions.changed(u.state, u.docChanged);
+        if (u.docChanged || u.selectionSet) actions.changed(o.file, u.state, u.docChanged);
       }),
     ],
   });

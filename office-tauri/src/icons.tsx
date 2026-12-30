@@ -335,6 +335,14 @@ export const PanelLeft = (p: Props) => (
   </Svg>
 );
 
+/** 여러 칸으로 나눈 탭 */
+export const Tiled = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="4.5" width="18" height="15" rx="3" />
+    <path d="M12 4.5v15M12 12h9" />
+  </Svg>
+);
+
 /** 바뀐 부분 펼치기 */
 export const Diff = (p: Props) => (
   <Svg {...p}>

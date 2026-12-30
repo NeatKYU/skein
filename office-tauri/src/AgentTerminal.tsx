@@ -266,6 +266,33 @@ function muteQueries(t: Terminal, on: () => boolean): () => void {
   return () => offs.forEach((o) => o.dispose());
 }
 
+/**
+ * xterm은 화면을 비우면(`reset`, 프로그램이 보낸 ESC c) 줄 높이를 다시 잴 때까지 두 그림 동안 0으로 둔다. 그 사이에 스크롤 알림이 오면
+ * 0으로 나눠서 보는 줄이 NaN이 되고, 그 대화창은 다음에 비울 때까지 아무것도 못 그린다. 칸을 나눈 탭과 아닌 탭을 오가면
+ * 에이전트와 화면 크기가 같이 바뀌어서 그 알림이 온다 (2026-12-30). 그 두 그림 동안의 알림은 xterm에 주지 않는다:
+ * 스크롤 자리는 줄 높이를 잰 다음 xterm이 다시 맞춘다. 돌려준 `wipe`로 비운다.
+ */
+function safeReset(t: Terminal, el: HTMLElement): { wipe: () => void; stop: () => void } {
+  let blind = 0;
+  const hold = () => {
+    blind++;
+    requestAnimationFrame(() => requestAnimationFrame(() => blind--));
+  };
+  const onScroll = (e: Event) => blind > 0 && e.stopImmediatePropagation();
+  el.addEventListener("scroll", onScroll, true);
+  const byProgram = t.parser.registerEscHandler({ final: "c" }, () => (hold(), false));
+  return {
+    wipe: () => {
+      t.reset();
+      hold();
+    },
+    stop: () => {
+      el.removeEventListener("scroll", onScroll, true);
+      byProgram.dispose();
+    },
+  };
+}
+
 /** 지금 열린 대화창 (자가 시험이 쓴다). paste는 파일을 떨어뜨렸을 때와 같은 길로 경로를 보낸다. */
 export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 
@@ -314,6 +341,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
   rootsNow.current = roots;
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
+  const wipe = useRef<() => void>();
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
   const attach = useRef<Attach | null>(null);
   /** 지금 붙은 것이 키퍼 자리다 (터미널 물음에 답하지 않는다) */
@@ -381,6 +409,8 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
     const data = t.onData(send);
     const stopWheel = smoothWheel(t, box.current!, send);
     const stopQueries = muteQueries(t, () => kept.current);
+    const resets = safeReset(t, box.current!);
+    wipe.current = resets.wipe;
     const stopText = handleTextInput(t, (d) => {
       // 자가 시험이 보낸 글자를 셀 수 있게 알린다
       typed.forEach((f) => f(d));
@@ -480,6 +510,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
       stopDrop();
       stopWheel();
       stopQueries();
+      resets.stop();
       if (live.paste === paste) live.paste = undefined;
       ro.disconnect();
       data.dispose();
@@ -512,7 +543,10 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
     const a: Attach = { id: ++lastId, opened: false };
     attach.current = a;
     kept.current = cwd === undefined && isKeep(pane);
-    t.reset();
+    wipe.current?.();
+    // 나눈 탭과 아닌 탭을 오가면 에이전트와 화면 크기가 같이 바뀐다: 붙기 전에 맞춘다 (앞 크기로 붙었다가 고치면 에이전트가 두 번 다시 그린다)
+    box.current?.dispatchEvent(new Event("ggl-refit"));
+    const { rows, cols } = t;
     // 앞 에이전트에 쓰던 글을 숨은 입력칸에서 비운다 (포커스가 빠져도 남겨 두므로, 입력기가 그 글자를 고치면 지우개가 새 에이전트로 간다)
     if (t.textarea) t.textarea.value = "";
     setState("opening");
@@ -520,7 +554,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
     (async () => {
       try {
         // 붙자마자 오는 첫 화면부터 Rust가 쌓아 두므로 열고 나서 받기 시작해도 놓치지 않는다
-        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols, cwd, dark });
+        await call("term_open", { id: a.id, pane, rows, cols, cwd, dark });
         if (attach.current !== a) {
           call("term_close", { id: a.id }).catch(() => {});
           return;
@@ -531,6 +565,8 @@ export default function AgentTerminal({ pane, dark, cwd, alive, restarting, shel
           () => attach.current === a && setState("ended"),
         );
         a.opened = true;
+        // 붙는 사이에 바뀐 크기는 `onResize`가 아직 못 보냈다
+        if (t.rows !== rows || t.cols !== cols) call("term_resize", { id: a.id, rows: t.rows, cols: t.cols }).catch(() => {});
         setState("open");
       } catch (e) {
         if (attach.current === a) setError(String(e));

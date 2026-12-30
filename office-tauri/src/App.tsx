@@ -1,14 +1,14 @@
 // 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 대화창 · 깃 그래프),
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import AgentTab from "./AgentTab";
+import AgentTab, { goneNote } from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, isKeep, Loading, mb, resetAgentOrder, RestartItem, shellName, useMenuBox, useShowBusy, type Asking } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, EndAsk, inBackground, isKeep, Loading, mb, resetAgentOrder, RestartItem, RowMark, shellName, useMenuBox, useShowBusy, type Asking } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -27,6 +27,8 @@ import { allowText, lastLine, listOrder, needQueue, type Need } from "./need";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
+import { CarryLayer, grab, gripOf, outOfStrip, Tiles, type Carried, type Tile } from "./tiles";
+import { gather, groupId, groupOf, isLeaf, keysOf, landed, nextOf, put, rejoin, seat, tidy, unitsOf, type Group, type Target, type Tree } from "./tileTree";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import { Slide } from "./slide";
@@ -54,6 +56,7 @@ import {
   Reopen,
   Terminal,
   TextSearch,
+  Tiled,
 } from "./icons";
 import { DiskItem } from "./disk";
 import { drafts } from "./chatDraft";
@@ -121,10 +124,16 @@ function savedLastGit(): string | null {
   }
 }
 
-/** 새 판으로 바꾸고 다시 켤 때 넘기는 것 (`update.rs`가 `update-resume.json`에 적어 둔다): 앱을 끄면 잊던 탭과 채팅에 쓰던 글 */
-type Kept = { tabs: Tab[]; active: string | null; pinned: string[]; drafts: [string, string][] };
+/** 새 판으로 바꾸고 다시 켤 때 넘기는 것 (`update.rs`가 `update-resume.json`에 적어 둔다): 앱을 끄면 잊던 탭과 나눈 칸, 채팅에 쓰던 글.
+ * `groups`는 칸 나누기(2026-12-30) 전의 판이 적은 것에는 없다 */
+type Kept = { tabs: Tab[]; groups?: Group[]; active: string | null; pinned: string[]; drafts: [string, string][] };
+
+/** 닫은 탭: 그 탭(여러 칸 탭을 닫으면 그 칸들)과 파일이면 커서 줄, 있던 자리, 고정이었나. 나눈 칸이었으면 닫기 전에 놓였던 모양과 보던 칸 */
+type Closed = { tabs: { tab: Tab; line?: number }[]; at: number; pinned: boolean; tree?: Tree; on: string };
 
 const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`;
+/** 닫았거나 새 판으로 다시 켠 뒤 그 파일을 다시 열 때: 보던 줄로 (찾은 글자를 골라 두고 포커스를 주는 것은 처음 열 때 한 번이다) */
+const again = ({ root, path, rev, diff, line }: FileRef, at?: number | null): FileRef => ({ root, path, rev, diff, line: at ?? line });
 
 function tabTitle(t: Tab): string {
   if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
@@ -133,6 +142,15 @@ function tabTitle(t: Tab): string {
   if (t.kind === "settings") return "설정";
   if (t.kind === "todo") return "할 일";
   return `깃 그래프 · ${base(t.root)}`;
+}
+
+function tabIcon(t: Tab) {
+  if (t.kind === "file") return <FileTypeIcon path={t.file.path} size={15} />;
+  if (t.kind === "agent") return <Bot size={13} />;
+  if (t.kind === "term") return <Terminal size={13} />;
+  if (t.kind === "settings") return <Gear size={13} />;
+  if (t.kind === "todo") return <TodoIcon size={13} />;
+  return <GitIcon size={13} />;
 }
 
 /** 활동이 자주 바뀌는 에이전트: 일하거나 나를 기다리거나 팀원이 일한다 */
@@ -202,6 +220,9 @@ export default function App() {
   const [peek, setPeek] = useState<"files" | "search" | null>(null);
   const [selected, setSelected] = useState<string | null>(query.get("pick"));
   const [tabs, setTabs] = useState<Tab[]>([]);
+  /** 여러 칸 탭들 (칸 나누기, 셈은 tileTree.ts). 칸마다의 탭은 `tabs`에 그대로 있고, 여기에는 어느 탭들이 한 탭으로 묶여 어떻게 놓였는지만 있다 */
+  const [groups, setGroups] = useState<Group[]>([]);
+  /** 보고 있는 탭. 여러 칸 탭이면 그 가운데 포커스가 있는 칸 */
   const [active, setActive] = useState<string | null>(null);
   /**
    * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널 · 접은 도크 · 탭 줄을 누르거나 + 로 새로 띄울 때)
@@ -215,7 +236,6 @@ export default function App() {
   };
   const [flags, setFlags] = useState<Record<string, FileFlags>>({});
   const [request, setRequest] = useState<OpenRequest | null>(null);
-  const [editorWanted, setEditorWanted] = useState(false);
   const [root, setRootState] = useState<string | null>(savedRoot);
   const [roots, setRoots] = useState<string[]>([]);
   const [projects, setProjects] = useState<string[]>(savedProjects);
@@ -264,10 +284,10 @@ export default function App() {
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
-  /** 닫은 탭 (⇧⌘T · 탭 메뉴 「닫은 탭 다시 열기」, 새것이 끝, 20개까지): 그 탭, 있던 자리, 고정이었나, 파일이면 커서 줄 */
-  const closedTabs = useRef<{ tab: Tab; at: number; pinned: boolean; line?: number }[]>([]);
-  /** 업데이트 뒤 되살렸는데 아직 안 연 파일 탭: 그 탭을 처음 볼 때 읽는다 (여럿이어도 켤 때 다 읽지 않게) */
-  const unread = useRef(new Map<string, FileRef>());
+  /** 닫은 탭 (⇧⌘T · 탭 메뉴 「닫은 탭 다시 열기」, 새것이 끝, 20개까지) */
+  const closedTabs = useRef<Closed[]>([]);
+  /** 여러 칸 탭을 닫는 중: 그 칸들은 하나로 적는다 */
+  const closing = useRef<Closed | null>(null);
   /** 닫기 직전에 읽어 둔 파일 탭의 커서 줄 (편집기가 탭을 지운 뒤에 `removeTab`이 불려서 미리 읽는다) */
   const closingLine = useRef(new Map<string, number>());
   /** 프로젝트 추가 창 (도크의 프로젝트 추가 단추: 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
@@ -283,6 +303,20 @@ export default function App() {
   const addButton = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<Tab[]>([]);
   tabsRef.current = tabs;
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  /** 탭 줄 (칸을 여기에 놓으면 제 탭이 된다) */
+  const strip = useRef<HTMLDivElement>(null);
+  /** 대화창 포커스 부탁(`termFocus`)이 왔을 때 보던 칸: 여러 칸이면 그 칸만 포커스를 받는다 */
+  const ticket = useRef<{ n: number; key: string | null }>({ n: 0, key: null });
+  /** 칸마다 담긴 그릇 (tileTree.ts의 `seat`). 편집기 f1은 파일을 한 번 연 뒤로는 다른 탭을 보는 동안에도 `rest`를 띄운 채 남는다 */
+  const agentSeats = useRef(new Map<string, string>());
+  const fileSeats = useRef(new Map<string, string>());
+  const rest = useRef<string | null>(null);
+  /** 바로 전에 보이던 칸들 */
+  const seen = useRef<string[]>([]);
   /** 에이전트마다 지난번 상태 (어느 에이전트가 바뀌었는지 보려고) */
   const lastStatus = useRef(new Map<string, string>());
   /** 알릴 에이전트 (잠깐 모았다가 한 번에), 모으는 타이머, 알리는 함수 (그때의 목록·설정으로) */
@@ -303,17 +337,15 @@ export default function App() {
   agentsRef.current = agents;
   // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 자리 번호로 열린다)
   useEffect(() => {
-    setTabs((ts) => {
-      let changed = false;
-      const next = ts.map((t) => {
-        if (t.kind !== "agent") return t;
-        const live = agents.find((a) => a.lead.id === t.id)?.lead.title;
-        if (!live || live === t.title) return t;
-        changed = true;
-        return { ...t, title: live };
-      });
-      return changed ? next : ts;
+    let changed = false;
+    const next = tabsRef.current.map((t) => {
+      if (t.kind !== "agent") return t;
+      const live = agents.find((a) => a.lead.id === t.id)?.lead.title;
+      if (!live || live === t.title) return t;
+      changed = true;
+      return { ...t, title: live };
     });
+    if (changed) setLine(next);
   }, [office]);
   const desks = allDesks(agents);
   const activeTab = tabs.find((t) => t.key === active) ?? null;
@@ -433,40 +465,68 @@ export default function App() {
     return found;
   };
 
-  // ── 탭 ──
+  // ── 탭과 칸 ──
+  // 탭 하나는 여러 칸으로 나눌 수 있다 (2026-12-30 「창 하나에 다른 여러창을 켜고 싶은데 tmux처럼 드래그해서 옮기기도 하고」 →
+  // 캔버스 「칸 나누기」 시안 1). 칸마다 탭 하나이고, 한 탭으로 묶인 것들은 `tabs`에서 늘 붙어 있다. 화면은 tiles.tsx, 셈은 tileTree.ts
+  /** 탭의 차례와 묶음을 바꾼다. 없어진 탭의 칸은 옆 칸이 채우고, 칸이 하나만 남으면 보통 탭이 된다 */
+  const setLine = (ts: Tab[], gs = groupsRef.current) => {
+    tabsRef.current = ts;
+    setTabs(ts);
+    const next = tidy(gs, (k) => ts.some((t) => t.key === k));
+    if (next === groupsRef.current) return;
+    groupsRef.current = next;
+    setGroups(next);
+  };
+  const lineNow = () => ({ keys: tabsRef.current.map((t) => t.key), groups: groupsRef.current });
+  /** 탭 줄의 그 탭 (보통 탭이면 그 열쇠, 여러 칸 탭이면 묶음 번호) */
+  const unitAt = (id: string) => unitsOf(lineNow()).find((u) => u.id === id);
+  /** 이 탭(칸)을 본다. 다른 칸을 크게 보던 중이면 되돌린다 */
+  const show = (key: string | null) => {
+    activeRef.current = key;
+    setActive(key);
+    const g = key === null ? undefined : groupOf(groupsRef.current, key);
+    if (key !== null && g && g.on !== key) setLine(tabsRef.current, groupsRef.current.map((x) => (x === g ? { id: g.id, tree: g.tree, on: key } : x)));
+  };
+  /** 칸을 누르지 않고 다른 탭으로 간다 (탭 줄 · ⌃Tab). 대화창은 돌려쓰므로(`seat`) 여러 칸 탭이 끼면 포커스가 다른 칸에 남는다: 볼 칸으로 보낸다 */
+  const goTab = (key: string | null) => {
+    const split = [activeRef.current, key].some((k) => k !== null && groupOf(groupsRef.current, k));
+    show(key);
+    if (split) focusTerm();
+  };
   const addTab = (tab: Tab) => {
-    setTabs((ts) => {
-      if (ts.some((t) => t.key === tab.key)) return ts;
-      // 지금 탭 바로 뒤에 연다 (지금 탭이 고정 탭이면 고정 탭들 뒤에)
-      const cur = ts.findIndex((t) => t.key === active);
+    const ts = tabsRef.current;
+    if (!ts.some((t) => t.key === tab.key)) {
+      // 지금 탭 바로 뒤에 연다 (여러 칸 탭이면 그 칸들 뒤, 지금 탭이 고정 탭이면 고정 탭들 뒤에)
+      const now = activeRef.current;
+      const home = now === null ? undefined : groupOf(groupsRef.current, now);
+      const here = home ? keysOf(home.tree) : [now];
+      const cur = Math.max(-1, ...ts.flatMap((t, i) => (here.includes(t.key) ? [i] : [])));
       const at = cur < 0 ? ts.length : Math.max(cur + 1, ts.filter((t) => pinnedRef.current.has(t.key)).length);
-      return [...ts.slice(0, at), tab, ...ts.slice(at)];
-    });
-    setActive(tab.key);
+      setLine([...ts.slice(0, at), tab, ...ts.slice(at)]);
+    }
+    show(tab.key);
   };
   const openFile = (f: FileRef) => {
     const key = fileKey(f);
-    unread.current.delete(key);
     addTab({ key, kind: "file", file: f });
-    setEditorWanted(true);
     setPeek(null);
     setRequest((r) => ({ ...f, key, n: (r?.n ?? 0) + 1 }));
     if (!f.rev) setRecent((r) => [f.path, ...r.filter((p) => p !== f.path)].slice(0, 8));
   };
-  /** 에이전트 탭. 한 번 누르면 미리보기 탭 하나를 바꿔 가며 쓰고, `pin`이면 남는 탭으로 연다. */
+  /** 에이전트 탭. 한 번 누르면 미리보기 탭 하나를 바꿔 가며 쓰고, `pin`이면 남는 탭으로 연다. 칸에 넣은 것은 미리보기가 아니다 */
   const openAgent = (id: string, pin = false) => {
     const key = `agent:${id}`;
     const title = agents.find((x) => x.lead.id === id)?.lead.title ?? id;
     const ts = tabsRef.current;
     if (ts.some((t) => t.key === key)) {
-      if (pin) setTabs(ts.map((t) => (t.key === key && t.kind === "agent" ? { ...t, preview: false } : t)));
+      if (pin) setLine(ts.map((t) => (t.key === key && t.kind === "agent" ? { ...t, preview: false } : t)));
     } else {
       const tab: Tab = { key, kind: "agent", id, title, preview: !pin };
       const at = ts.findIndex((t) => t.kind === "agent" && t.preview);
-      if (at >= 0) setTabs(ts.map((t, i) => (i === at ? tab : t)));
+      if (at >= 0) setLine(ts.map((t, i) => (i === at ? tab : t)));
       else return addTab(tab);
     }
-    setActive(key);
+    show(key);
   };
   const lastGit = useRef<string | null>(savedLastGit());
   /** git 저장소가 아닌 곳(노트 폴더)을 보다가 깃 그래프를 열 때 대신 열 저장소:
@@ -503,23 +563,15 @@ export default function App() {
   }, []);
   const resume = (version: string, k: Kept) => {
     for (const [pane, text] of k.drafts) drafts.set(pane, text);
-    for (const t of k.tabs) if (t.kind === "file") unread.current.set(t.key, t.file);
-    tabsRef.current = k.tabs;
-    setTabs(k.tabs);
+    // 파일은 그 탭을 볼 때 편집기가 스스로 읽는다 (나눈 칸이면 보이는 것 모두)
+    setLine(k.tabs, k.groups ?? []);
     pinnedRef.current = new Set(k.pinned);
     setPinned(pinnedRef.current);
-    setActive(k.active);
+    show(k.active);
     const now = k.tabs.find((t) => t.key === k.active);
     if (now?.kind === "agent" || now?.kind === "term") focusTerm();
     say(`Skein ${version}${toward(version)} 업데이트했어요`);
   };
-  useEffect(() => {
-    const file = active && unread.current.get(active);
-    if (!file) return;
-    unread.current.delete(active);
-    setEditorWanted(true);
-    setRequest((r) => ({ ...file, key: active, n: (r?.n ?? 0) + 1 }));
-  }, [active, tabs]);
   /** 새 판으로 다시 켜기 전에 기다릴 것: 저장 안 한 글, 키퍼가 쥐지 않아 앱과 같이 꺼지는 터미널 */
   const holdRestart = (): Hold => {
     const dirty = tabs.find((t) => flags[t.key]?.dirty);
@@ -528,7 +580,8 @@ export default function App() {
     return shell ? { tab: shell.key, text: "터미널을 닫으면 다시 켜져요" } : null;
   };
   const keepTabs = (): Kept => ({
-    tabs: tabs.map((t) => (t.kind === "file" ? { ...t, file: { ...t.file, line: ws.current?.line(t.key) ?? unread.current.get(t.key)?.line } } : t)),
+    tabs: tabs.map((t) => (t.kind === "file" ? { ...t, file: again(t.file, ws.current?.line(t.key)) } : t)),
+    groups,
     active,
     pinned: [...pinned],
     drafts: [...drafts],
@@ -618,23 +671,31 @@ export default function App() {
     const ts = tabsRef.current;
     const i = ts.findIndex((t) => t.key === key);
     if (i < 0) return;
+    const line = lineNow();
+    const home = groupOf(line.groups, key);
     if (remember) {
-      const gone = { tab: ts[i], at: i, pinned: pinnedRef.current.has(key), line: closingLine.current.get(key) };
-      closedTabs.current = [...closedTabs.current.filter((c) => c.tab.key !== key), gone].slice(-20);
+      const gone = { tab: ts[i], line: closingLine.current.get(key) };
+      closedTabs.current = closedTabs.current.flatMap((c) => {
+        const others = c.tabs.filter((x) => x.tab.key !== key);
+        return others.length ? [{ ...c, tabs: others }] : [];
+      });
+      if (closing.current) closing.current.tabs.push(gone);
+      else closedTabs.current = [...closedTabs.current, { tabs: [gone], at: i, pinned: pinnedRef.current.has(key), tree: home?.tree, on: key }].slice(-20);
     }
     closingLine.current.delete(key);
-    unread.current.delete(key);
     if (pinnedRef.current.has(key)) {
       const next = new Set(pinnedRef.current);
       next.delete(key);
       pinnedRef.current = next;
       setPinned(next);
     }
-    const rest = ts.filter((t) => t.key !== key);
-    // 이어서 다른 탭을 닫을 때(끈 자리의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게
-    tabsRef.current = rest;
-    setTabs(rest);
-    setActive((a) => (a === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : a));
+    const next = activeRef.current === key ? nextOf(line, key) : activeRef.current;
+    // 이어서 다른 탭을 닫을 때(끈 자리의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게 여기서 바로 바뀐다
+    setLine(ts.filter((t) => t.key !== key));
+    if (next !== activeRef.current) {
+      show(next);
+      if (next !== null && (home || groupOf(groupsRef.current, next))) focusTerm();
+    }
     setFlags(({ [key]: _, ...others }) => others);
   };
   const closeTab = (key: string) => {
@@ -646,51 +707,64 @@ export default function App() {
     } else removeTab(key);
   };
   /** 탭 고정 · 고정 풀기: 고정하면 고정 탭들 맨 뒤로, 풀면 고정 탭들 바로 뒤로 옮긴다. 에이전트 미리보기 탭은 남는 탭이 된다 */
-  const togglePin = (key: string) => {
+  const togglePin = (id: string) => {
+    const mine = unitAt(id)?.keys;
+    if (!mine) return;
     const next = new Set(pinnedRef.current);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setTabs((ts) => {
-      const tab = ts.find((t) => t.key === key);
-      if (!tab) return ts;
-      const rest = ts.filter((t) => t.key !== key);
-      const at = rest.filter((t) => next.has(t.key)).length;
-      return [...rest.slice(0, at), tab.kind === "agent" ? { ...tab, preview: false } : tab, ...rest.slice(at)];
-    });
+    const pin = !next.has(mine[0]);
+    for (const k of mine) pin ? next.add(k) : next.delete(k);
+    const ts = tabsRef.current;
+    const others = ts.filter((t) => !mine.includes(t.key));
+    const at = others.filter((t) => next.has(t.key)).length;
+    const moved = ts.filter((t) => mine.includes(t.key)).map((t) => (t.kind === "agent" ? { ...t, preview: false } : t));
+    setLine([...others.slice(0, at), ...moved, ...others.slice(at)]);
     pinnedRef.current = next;
     setPinned(next);
   };
-  /** ⇧⌘T · 탭 메뉴: 마지막에 닫은 탭을 있던 자리에 다시 연다 (파일은 그 커서 줄로, 고정이었으면 고정으로).
-   *  끝난 에이전트 · 꺼진 터미널처럼 다시 열 수 없는 것은 건너뛰고 그 앞 것을 연다 */
+  /** 다시 열 수 있나: 끝난 에이전트 · 꺼진 터미널 · 다 끊은 할 일은 아니다 */
+  const canReopen = (t: Tab) => {
+    if (t.kind === "agent") return agents.some((a) => a.lead.id === t.id.split("/")[0]) || !!office?.shells.some((x) => x.pane === t.id);
+    if (t.kind === "term") return !!office?.shells.some((x) => x.pane === t.pane);
+    return t.kind !== "todo" || !!todos?.on;
+  };
+  /** ⇧⌘T · 탭 메뉴: 마지막에 닫은 탭을 있던 자리에 다시 연다 (파일은 그 커서 줄로, 고정이었으면 고정으로, 나눈 칸이었으면 그 모양으로).
+   *  다시 열 수 없는 것은 건너뛰고 그 앞 것을 연다 */
   const reopenTab = () => {
     while (closedTabs.current.length) {
       const c = closedTabs.current.pop()!;
-      const t = c.tab;
-      if (tabsRef.current.some((x) => x.key === t.key)) {
-        setActive(t.key);
-        return;
-      }
-      if (t.kind === "agent" && !agents.some((a) => a.lead.id === t.id.split("/")[0]) && !office?.shells.some((x) => x.pane === t.id)) continue;
-      if (t.kind === "term" && !office?.shells.some((x) => x.pane === t.pane)) continue;
-      if (t.kind === "todo" && !todos?.on) continue;
       const ts = tabsRef.current;
-      const pins = ts.filter((x) => pinnedRef.current.has(x.key)).length;
-      const at = c.pinned ? Math.min(c.at, pins) : Math.min(Math.max(c.at, pins), ts.length);
-      const tab = t.kind === "agent" ? { ...t, preview: false } : t;
-      const next = [...ts.slice(0, at), tab, ...ts.slice(at)];
-      tabsRef.current = next;
-      setTabs(next);
-      setActive(t.key);
-      if (c.pinned) {
-        const p = new Set(pinnedRef.current).add(t.key);
-        pinnedRef.current = p;
-        setPinned(p);
+      const there = c.tabs.find((x) => ts.some((t) => t.key === x.tab.key));
+      const back = c.tabs.filter((x) => !ts.some((t) => t.key === x.tab.key) && canReopen(x.tab));
+      if (!back.length) {
+        if (there) return goTab(there.tab.key);
+        continue;
       }
-      if (t.kind === "file") {
-        setEditorWanted(true);
-        setRequest((r) => ({ ...t.file, line: c.line ?? t.file.line, key: t.key, n: (r?.n ?? 0) + 1 }));
+      const fresh = back.map(({ tab: t, line }): Tab =>
+        t.kind === "agent" ? { ...t, preview: false } : t.kind === "file" ? { ...t, file: again(t.file, line) } : t,
+      );
+      const keys = fresh.map((t) => t.key);
+      const line = lineNow();
+      const { tree, home } = c.tree ? rejoin(c.tree, keys, line) : { tree: { key: keys[0] }, home: undefined };
+      const all = keysOf(tree);
+      // 같이 있던 칸이 아직 열려 있으면 그 옆으로, 아니면 있던 자리로 (여러 칸 탭의 칸들 사이로는 끼지 않게 그 뒤로)
+      const stay = all.filter((k) => !keys.includes(k));
+      const pins = ts.filter((t) => pinnedRef.current.has(t.key)).length;
+      let at = c.pinned ? Math.min(c.at, pins) : Math.min(Math.max(c.at, pins), ts.length);
+      const homeAt = (i: number) => ts[i] && groupOf(line.groups, ts[i].key);
+      while (homeAt(at) && homeAt(at) === homeAt(at - 1)) at++;
+      const order = stay.length ? gather(line.keys, all, stay) : gather([...line.keys.slice(0, at), all[0], ...line.keys.slice(at)], all, [all[0]]);
+      const on = keys.includes(c.on) ? c.on : keys[0];
+      const pool = [...ts, ...fresh];
+      setLine(
+        order.map((k) => pool.find((t) => t.key === k)!),
+        isLeaf(tree) ? line.groups : [...tidy(line.groups, (k) => !all.includes(k)), { id: home?.id ?? groupId(line.groups), tree, on }],
+      );
+      if (stay.length ? pinnedRef.current.has(stay[0]) : c.pinned) {
+        pinnedRef.current = new Set([...pinnedRef.current, ...keys]);
+        setPinned(pinnedRef.current);
       }
-      if (t.kind === "agent" || t.kind === "term") focusTerm();
+      show(on);
+      if (!isLeaf(tree) || fresh[0].kind === "agent" || fresh[0].kind === "term") focusTerm();
       return;
     }
     say("다시 열 탭이 없어요");
@@ -706,19 +780,71 @@ export default function App() {
       (e) => say(`복사하지 못했어요: ${e}`),
     );
   };
-  /** 여러 탭을 한 번에 닫는다 (탭 오른쪽 클릭 메뉴, 2026-12-17). 저장 안 한 파일 탭은 글을 잃지 않게 남긴다 (휴지통 삭제와 같은 규칙).
-   *  지금 탭이 닫히면 `keep`(오른쪽 클릭한 탭)으로 옮긴다 */
-  const closeTabs = (keys: string[], keep: string | null) => {
-    const kept = keys.filter((k) => flags[k]?.dirty);
-    const gone = keys.filter((k) => !flags[k]?.dirty);
-    const activeGone = active !== null && gone.includes(active);
-    gone.forEach(closeTab);
-    if (activeGone && keep) setActive(keep);
-    if (kept.length) say(`저장 안 한 탭 ${kept.length}개는 남겨 뒀어요`);
+  /** 탭들을 한 번에 닫는다 (탭 오른쪽 클릭 메뉴, 2026-12-17). 저장 안 한 파일은 글을 잃지 않게 남긴다 (휴지통 삭제와 같은 규칙).
+   *  지금 탭이 닫히면 `keep`(오른쪽 클릭한 탭)으로 옮긴다. 여러 칸 탭은 다시 열 때도(⇧⌘T) 나눠 놓은 모양 그대로 한꺼번에 열린다 */
+  const closeTabs = (ids: string[], keep: string | null) => {
+    const us = ids.flatMap((id) => unitAt(id) ?? []);
+    const dirty = (k: string) => !!flags[k]?.dirty;
+    for (const u of us) {
+      const c: Closed | null = u.group
+        ? { tabs: [], at: tabsRef.current.findIndex((t) => u.keys.includes(t.key)), pinned: pinnedRef.current.has(u.keys[0]), tree: u.group.tree, on: u.group.on }
+        : null;
+      closing.current = c;
+      u.keys.filter((k) => !dirty(k)).forEach(closeTab);
+      closing.current = null;
+      if (c?.tabs.length) closedTabs.current = [...closedTabs.current, c].slice(-20);
+    }
+    const to = keep !== null && active !== null && !tabsRef.current.some((t) => t.key === active) ? unitAt(keep) : undefined;
+    if (to) goTab(to.group?.on ?? to.id);
+    const kept = us.flatMap((u) => u.keys).filter(dirty).length;
+    if (kept) say(`저장 안 한 탭 ${kept}개는 남겨 뒀어요`);
   };
+  /** 탭 줄의 탭을 닫는다. 파일 하나면 저장 안 했을 때 편집기가 묻는다 */
+  const closeUnit = (id: string) => (unitAt(id)?.group ? closeTabs([id], null) : closeTab(id));
   const cycleTab = (step: number) => {
-    const i = tabs.findIndex((t) => t.key === active);
-    if (tabs.length) setActive(tabs[(i + step + tabs.length) % tabs.length].key);
+    const us = unitsOf(lineNow());
+    const i = us.findIndex((u) => active !== null && u.keys.includes(active));
+    const to = us[(i + step + us.length) % us.length];
+    if (to) goTab(to.group?.on ?? to.id);
+  };
+  /** 끌던 것(칸 머리 · 탭 · 왼쪽 목록의 에이전트와 터미널)을 놓았다 */
+  const land = (c: Carried, to: Target) => {
+    const ts = tabsRef.current;
+    const pool = ts.some((t) => t.key === c.tab.key) ? ts : [...ts, c.tab];
+    const next = landed(lineNow(), c.tab.key, c.from === "tab", to);
+    // 칸으로 들어가면 고정도 그 탭을 따른다
+    const pins = new Set(pinnedRef.current);
+    const home = groupOf(next.groups, next.on);
+    if (home && to.at === "tile" && (to.side !== "center" || groupOf(groupsRef.current, to.key)))
+      for (const k of keysOf(home.tree)) pinnedRef.current.has(to.key) ? pins.add(k) : pins.delete(k);
+    const moved = next.keys.map((k) => {
+      const t = pool.find((x) => x.key === k)!;
+      return t.kind === "agent" && t.preview && groupOf(next.groups, k) ? { ...t, preview: false } : t;
+    });
+    setLine([...moved.filter((t) => pins.has(t.key)), ...moved.filter((t) => !pins.has(t.key))], next.groups);
+    pinnedRef.current = pins;
+    setPinned(pins);
+    show(next.on);
+    focusTerm();
+  };
+  /** 칸 머리를 두 번 눌렀다: 그 칸을 크게 보고, 다시 두 번 누르면 되돌린다 */
+  const zoomTile = (key: string) =>
+    setLine(tabsRef.current, groupsRef.current.map((g) => (keysOf(g.tree).includes(key) ? { ...g, on: key, zoom: !g.zoom } : g)));
+  /** 깃 그래프에서 다른 저장소를 골랐다: 그 탭이 그 저장소의 깃 그래프가 된다 (칸이면 그 자리 그대로) */
+  const changeGit = (key: string, r: string) => {
+    const next = `git:${r}`;
+    if (!groupOf(groupsRef.current, key)) closeTab(key);
+    else if (!noteRootsRef.current.has(r) && !tabsRef.current.some((t) => t.key === next)) {
+      if (pinnedRef.current.has(key)) {
+        pinnedRef.current = new Set([...pinnedRef.current].map((k) => (k === key ? next : k)));
+        setPinned(pinnedRef.current);
+      }
+      setLine(
+        tabsRef.current.map((t) => (t.key === key ? { key: next, kind: "git", root: r } : t)),
+        groupsRef.current.map((g) => (keysOf(g.tree).includes(key) ? { ...g, tree: put(g.tree, key, { key: next }), on: next } : g)),
+      );
+    }
+    openGit(r);
   };
 
   const showView = (v: View) => {
@@ -731,8 +857,10 @@ export default function App() {
   // 열리도록」): 파일 탭 = 파일 패널(그 파일의 저장소로 바꾸고, 폴더를 펼쳐 그 줄을 칠하고 보이게), 에이전트 탭 = 에이전트 패널(그 줄),
   // 터미널 탭 = 에이전트 패널의 터미널 줄. 지금 탭이 바뀔 때와 이미 고른 탭을 다시 누를 때.
   // 옆 패널을 접어 뒀으면(⌘B) 펴지 않는다. 미리보기 주소에 view=를 주면 그 패널을 지킨다
-  const followTab = (t: Tab | undefined) => {
+  const followTab = (t: Tab | undefined, inside = false) => {
     if (!t || query.has("view")) return;
+    // 한 탭의 칸 사이를 오갈 때는 목록에서 고른 줄만: 칸을 누를 때마다 옆 패널이 파일과 에이전트로 바뀌면 정신없다
+    if (inside) return setSelected((s) => (t.kind !== "agent" ? null : s?.split("/")[0] === t.id ? s : t.id));
     if (t.kind === "file") {
       if (t.file.rev) return;
       // 프로젝트 밖 파일(끌어 놓은 바탕화면 사진, ⌘+클릭한 ~/Desktop 스크린숏)은 파일 목록에 없으니 패널을 그대로 둔다
@@ -747,7 +875,11 @@ export default function App() {
       setSelected((s) => (t.kind === "term" ? null : s?.split("/")[0] === t.id ? s : t.id));
     }
   };
-  useEffect(() => followTab(tabs.find((x) => x.key === active)), [active]);
+  useEffect(() => followTab(tabs.find((x) => x.key === active), active !== null && seen.current.includes(active)), [active]);
+  useEffect(() => {
+    const home = active === null ? undefined : groupOf(groups, active);
+    seen.current = home ? keysOf(home.tree) : [];
+  });
   // 도크를 펴면 카드는 접는다 (다시 접었을 때 떠 있지 않게)
   useEffect(() => {
     if (view) setPeek(null);
@@ -877,7 +1009,27 @@ export default function App() {
         .catch(() => {});
   }, [projects.join("|")]);
 
-  // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어>&add=1&github=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
+  // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어>&add=1&github=1|<검색어>&split=<칸>,<칸>… (앱은 GGL_OFFICE_OPEN) ──
+  /** 칸 = 에이전트 id · `git` · `todo` · `settings` · `root=` 저장소의 파일 경로. 둘이면 좌우, 셋이면 왼쪽 하나에 오른쪽 둘, 넷이면 둘씩 */
+  const openSplit = (items: string[], r: string | null) => {
+    const made = items.map((it): Tab => {
+      const a = agents.find((x) => x.lead.id === it);
+      if (a) return { key: `agent:${it}`, kind: "agent", id: it, title: a.lead.title, preview: false };
+      if (it === "todo" || it === "settings") return { key: it, kind: it };
+      if (it === "git") return { key: `git:${r}`, kind: "git", root: r ?? "" };
+      const file = { root: r ?? "", path: it };
+      return { key: fileKey(file), kind: "file", file };
+    });
+    const cut = (keys: string[], dir: "x" | "y"): Tree => {
+      if (keys.length === 1) return { key: keys[0] };
+      const [mid, other] = [keys.length >> 1, dir === "x" ? "y" : "x"] as const;
+      return { dir, at: 0.5, a: cut(keys.slice(0, mid), other), b: cut(keys.slice(mid), other) };
+    };
+    const keys = made.map((t) => t.key);
+    setLine(made, made.length > 1 ? [{ id: "split:1", tree: cut(keys, "x"), on: keys[0] }] : []);
+    show(keys[0]);
+    focusTerm();
+  };
   useEffect(() => {
     if (!office) return;
     (async () => {
@@ -893,6 +1045,7 @@ export default function App() {
       if (st) openSettings();
       if (q.get("todo")) openTodo();
       if (q.get("pick")) select(q.get("pick")!, false);
+      if (q.get("split")) openSplit(q.get("split")!.split(","), r);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
       // 프로젝트 추가 창 (add=1), 그 창의 GitHub 목록 (github=1 또는 찾을 글)
@@ -968,11 +1121,7 @@ export default function App() {
   const openDropped = async (paths: string[]) => {
     const found: (FileRef | null)[] = await call<(FileRef | null)[]>("shown_files", { pane: "", cwd: null, paths, roots: allRoots }).catch(() => []);
     const files = found.filter((f): f is FileRef => !!f);
-    // 탭마다 편집기가 열기 요청을 받게 한 번에 하나씩 (한꺼번에 바꾸면 React가 마지막 요청만 남긴다)
-    for (const f of files) {
-      openFile({ root: f.root, path: f.path });
-      await new Promise((r) => window.setTimeout(r, 30));
-    }
+    for (const f of files) openFile({ root: f.root, path: f.path });
     if (files.length < paths.length) say(files.length ? "폴더는 빼고 열었어요" : "폴더는 탭으로 열 수 없어요");
   };
   const openDroppedNow = useRef(openDropped);
@@ -1173,7 +1322,8 @@ export default function App() {
   /** 탭 줄 + 자리에 메뉴가 열렸다 (+ 를 누르거나 ⌘T. 아니면 목록의 프로젝트 묶음 +) */
   const tabAddOn = !!addMenu && (addFolder === HOME || !addFolder);
   /** 키퍼의 셸 자리를 탭으로 연다 (이미 열려 있으면 그 탭으로) */
-  const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${cwd ? shellName(cwd) : "~"} · 터미널` });
+  const shellTab = (pane: string, cwd: string): Tab => ({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${cwd ? shellName(cwd) : "~"} · 터미널` });
+  const openShell = (pane: string, cwd: string) => addTab(shellTab(pane, cwd));
   /** `at`: 이 폴더에서 (빈 화면 시작 화면의 폴더 줄) */
   const newTab = async (agent: string | null, at?: string) => {
     setAddMenu(null);
@@ -1325,6 +1475,9 @@ export default function App() {
     shellOn: activeTab?.kind === "term" ? activeTab.pane : null,
     projects: projects,
     onRemoveProject: (r) => saveProjects(projects.filter((p) => p !== r)),
+    // 가운데로 끌면 칸이 된다. 이미 열려 있으면 그 탭이 온다 (`land`)
+    carry: (what, el) =>
+      carried("list", "id" in what ? { key: `agent:${what.id}`, kind: "agent", id: what.id, title: what.title, preview: false } : shellTab(what.pane, what.cwd), el),
     onNewIn: (folder, at) => {
       const same = !!addMenu && addFolder === folder;
       setAddFolder(folder);
@@ -1347,6 +1500,7 @@ export default function App() {
         project={project}
         active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
         onOpen={(path) => openFile({ root, path })}
+        carry={(path, el) => carried("list", { key: fileKey({ root, path }), kind: "file", file: { root, path } }, el)}
         onQuick={openQuick}
         onRefresh={() => {
           refreshAsked.current = true;
@@ -1362,6 +1516,203 @@ export default function App() {
       />
     );
 
+  // ── 가운데 칸들 (tiles.tsx) ──
+  const units = unitsOf({ keys: tabs.map((t) => t.key), groups });
+  const unit = units.find((u) => active !== null && u.keys.includes(active));
+  const split = !!unit?.group;
+  const shown = tabs.filter((t) => unit?.keys.includes(t.key));
+  const keysIn = (kind: Tab["kind"]) => shown.filter((t) => t.kind === kind).map((t) => t.key);
+  if (ticket.current.n !== termFocus) ticket.current = { n: termFocus, key: active };
+  const focusFor = (key: string) => (!split ? termFocus : ticket.current.key === key ? ticket.current.n : 0);
+  /** 칸 머리와 끄는 동안의 이름표에 붙는 그림: 에이전트는 왼쪽 목록과 같은 상태 링 */
+  const markOf = (t: Tab) => {
+    if (t.kind !== "agent") return tabIcon(t);
+    const lead = agents.find((a) => a.lead.id === t.id)?.lead;
+    return lead ? <RowMark kind={lead.kind} status={lead.status} bg={inBackground(lead)} /> : <Terminal size={13} />;
+  };
+  const carried = (from: Carried["from"], t: Tab, el: Element | null): Carried => ({ from, tab: t, mark: markOf(t), name: tabTitle(t), el });
+  const gripFor = (t: Tab) =>
+    gripOf({
+      grab: (e) => {
+        const el = e.currentTarget.closest("[data-tile]");
+        grab(e, () => carried("tile", t, el));
+      },
+      big: () => zoomTile(t.key),
+      close: () => closeTab(t.key),
+    });
+  const headFor = (t: Tab, title?: string): Tile["head"] => (split ? { mark: markOf(t), name: tabTitle(t), title, grip: gripFor(t) } : undefined);
+
+  const tiles: Tile[] = [];
+  agentSeats.current = seat(agentSeats.current, keysIn("agent"), "a");
+  for (const [hold, key] of agentSeats.current) {
+    const t = shown.find((x) => x.key === key);
+    if (t?.kind !== "agent") continue;
+    const agent = agents.find((a) => a.lead.id === t.id) ?? null;
+    const pane = agent?.lead.pane;
+    const tabPane = t.id.includes("/") ? null : t.id;
+    tiles.push({
+      hold,
+      key,
+      head: headFor(t, agent ? undefined : goneNote(tabPane)),
+      body: (
+        <AgentTab
+          agent={agent}
+          title={t.title}
+          tabPane={tabPane}
+          dark={theme === "dark"}
+          error={pane ? errors[pane] : undefined}
+          restarting={!!pane && restarting.includes(pane)}
+          focusKey={focusFor(key)}
+          onOpenFile={openFile}
+          roots={allRoots}
+          paste={paste?.id === t.id ? paste : null}
+        />
+      ),
+    });
+  }
+  // 편집기 f1은 파일을 한 번 연 뒤로는 다른 탭을 보는 동안에도 그 파일을 띄운 채 둔다: 돌아올 때 새로 만들지 않는다
+  fileSeats.current = seat(new Map([["f1", rest.current ?? ""], ...fileSeats.current]), keysIn("file"), "f");
+  const editors = new Map<string, string | null>(fileSeats.current);
+  if (editors.size || rest.current !== null) {
+    const left = tabs.some((t) => t.key === rest.current) && ![...editors.values()].includes(rest.current);
+    if (!editors.has("f1")) editors.set("f1", left ? rest.current : null);
+    rest.current = editors.get("f1") ?? "";
+  }
+  for (const [hold, key] of editors) {
+    const t = tabs.find((x) => x.key === key);
+    const file = t?.kind === "file" ? t : null;
+    const seen = !!file && shown.includes(file);
+    tiles.push({
+      hold,
+      key: seen ? key : null,
+      off: seen ? undefined : "gone",
+      body: (
+        <Suspense fallback={<div className="stage-empty">편집기 여는 중…</div>}>
+          <Workspace
+            ref={hold === "f1" ? ws : undefined}
+            file={file && { ...file.file, key: file.key }}
+            request={request}
+            visible={seen}
+            focused={seen && key === active}
+            focusKey={split && seen ? focusFor(file.key) : 0}
+            grip={split && seen ? gripFor(file) : undefined}
+            appDark={theme === "dark"}
+            statusSlot={statusSlot}
+            onFlags={(key, f) => setFlags((x) => ({ ...x, [key]: f }))}
+            onFailed={(key, message) => {
+              removeTab(key, false);
+              say(message);
+            }}
+            onClosed={removeTab}
+            onShow={show}
+            onSaved={() => setStamp((n) => n + 1)}
+            onNotice={say}
+            onOpenFile={(root, path) => openFile({ root, path })}
+          />
+        </Suspense>
+      ),
+    });
+  }
+  for (const t of tabs) {
+    const seen = shown.includes(t);
+    if (t.kind === "git")
+      // 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다
+      tiles.push({
+        hold: t.key,
+        key: seen ? t.key : null,
+        off: seen ? undefined : "veil",
+        head: headFor(t, t.root),
+        body: (
+          <div className={`gg-wrap${seen ? "" : " off"}`}>
+            <GitGraph
+              root={t.root}
+              roots={allRoots.filter((r) => !noteRoots.has(r))}
+              active={seen}
+              focused={t.key === active}
+              onRoot={(r) => changeGit(t.key, r)}
+              onOpenFile={openFile}
+              stamp={stamp}
+              agentsHere={desks.filter((d) => d.cwd === t.root || d.cwd.startsWith(`${t.root}/`)).length}
+              agentsIn={agents
+                .filter((a) => a.lead.cwd === t.root || a.lead.cwd.startsWith(`${t.root}/`))
+                .map((a) => ({ id: a.lead.id, title: a.lead.title, cwd: a.lead.cwd, status: a.lead.status }))}
+              onAsk={askAgent}
+              onChanged={() => setStamp((n) => n + 1)}
+              appDark={theme === "dark"}
+            />
+          </div>
+        ),
+      });
+    else if (!seen) continue;
+    else if (t.kind === "term")
+      tiles.push({
+        hold: t.key,
+        key: t.key,
+        head: headFor(t, t.cwd || undefined),
+        body: (
+          <div className="term-tab">
+            <Suspense fallback={<div className="stage-empty">터미널 여는 중…</div>}>
+              <AgentTerminal
+                pane={t.pane}
+                cwd={isKeep(t.pane) ? undefined : t.cwd}
+                shell={isKeep(t.pane)}
+                dark={theme === "dark"}
+                focusKey={focusFor(t.key)}
+                onOpenFile={openFile}
+                roots={allRoots}
+              />
+            </Suspense>
+          </div>
+        ),
+      });
+    else if (t.kind === "todo")
+      tiles.push({
+        hold: t.key,
+        key: t.key,
+        head: headFor(t),
+        body: todos?.on && (
+          <Suspense fallback={null}>
+            <TodoView
+              list={todos}
+              onList={setTodos}
+              agents={agents}
+              roots={allRoots.filter((r) => !noteRootsRef.current.has(r))}
+              onRun={todoRun}
+              onTalk={(t) => void todoTalk(t)}
+              onFile={(abs) => openFile({ root: abs.slice(0, abs.lastIndexOf("/")), path: base(abs) })}
+              onSettings={(source) => {
+                if (source) showTodoSource(source);
+                showSettingsSection("todo");
+                openSettings();
+              }}
+              say={say}
+            />
+          </Suspense>
+        ),
+      });
+    else if (t.kind === "settings")
+      tiles.push({
+        hold: t.key,
+        key: t.key,
+        head: headFor(t),
+        body: (
+          <SettingsView
+            theme={theme}
+            onTheme={setTheme}
+            onEditor={(p) => ws.current?.setEditor(p)}
+            onResetOrder={resetAgentOrder}
+            projects={projects}
+            agentRoots={roots}
+            onAddProject={() => void addProject()}
+            onAddGithub={() => setAdding({ step: "github" })}
+            onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
+            onTodo={openTodo}
+            todoLists={todos?.lists ?? []}
+          />
+        ),
+      });
+  }
+
   return (
     <div
       className={`frame${view ? "" : " no-side"}`}
@@ -1376,7 +1727,7 @@ export default function App() {
           <div className="dock-body">
             {view === "agents" ? <AgentsPanel {...panelProps} bare /> : rootPanel(view)}
           </div>
-          <UpdateCard onTab={setActive} />
+          <UpdateCard onTab={goTab} />
           <Splitter
             dir="x"
             label="옆 패널 너비"
@@ -1416,7 +1767,7 @@ export default function App() {
             {projectBtn}
           </div>
           <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
-          <UpdateDot onTab={setActive} />
+          <UpdateDot onTab={goTab} />
         </nav>
       )}
       {!view && peek && (
@@ -1426,66 +1777,61 @@ export default function App() {
       )}
 
       <main className="main">
-        <div className="tabbar">
+        <div className="tabbar" ref={strip}>
         <div className="tabs" role="tablist" aria-label="열린 탭">
-          {tabs.map((t) => {
-            const f = flags[t.key];
-            const on = t.key === active;
-            const icon =
-              t.kind === "file" ? (
-                <FileTypeIcon path={t.file.path} size={15} />
-              ) : t.kind === "agent" ? (
-                <Bot size={13} />
-              ) : t.kind === "term" ? (
-                <Terminal size={13} />
-              ) : t.kind === "settings" ? (
-                <Gear size={13} />
-              ) : t.kind === "todo" ? (
-                <TodoIcon size={13} />
-              ) : (
-                <GitIcon size={13} />
-              );
+          {units.map((u) => {
+            const on = u === unit;
+            // 여러 칸 탭은 보던 칸의 이름으로 부르고, 나머지는 수로
+            const t = tabs.find((x) => x.key === (on ? active : (u.group?.on ?? u.id)))!;
+            const dirty = u.keys.some((k) => flags[k]?.dirty);
+            const pin = pinned.has(t.key);
+            const name = u.group ? `${tabTitle(t)} 외 ${u.keys.length - 1}` : tabTitle(t);
             const preview = t.kind === "agent" && t.preview;
             return [
               <div
-                key={t.key}
-                className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}${pinned.has(t.key) ? " pinned" : ""}${tabMenu?.key === t.key ? " menu-on" : ""}`}
+                key={u.id}
+                className={`tab ${u.group ? "tiled" : t.kind}${on ? " on" : ""}${preview ? " preview" : ""}${pin ? " pinned" : ""}${tabMenu?.key === u.id ? " menu-on" : ""}`}
                 role="tab"
                 aria-selected={on}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setTabMenu({ key: t.key, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
+                  setTabMenu({ key: u.id, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
                 }}
               >
                 <button
                   type="button"
                   className="tab-name"
-                  onClick={() => {
-                    if (t.kind === "agent" || t.kind === "term") focusTerm();
-                    if (t.key === active) followTab(t);
-                    else setActive(t.key);
+                  onMouseDown={(e) => {
+                    const el = e.currentTarget.closest(".tab");
+                    grab(e, () => carried("tab", t, el), outOfStrip(e.currentTarget));
                   }}
-                  onDoubleClick={() => t.kind === "agent" && openAgent(t.id, true)}
-                  onAuxClick={(e) => e.button === 1 && closeTab(t.key)}
-                  title={t.kind === "file" ? `${t.file.root}/${t.file.path}` : tabTitle(t)}
+                  onClick={() => {
+                    if (u.group || t.kind === "agent" || t.kind === "term") focusTerm();
+                    if (on) followTab(t);
+                    else goTab(t.key);
+                  }}
+                  onDoubleClick={() => !u.group && t.kind === "agent" && openAgent(t.id, true)}
+                  onAuxClick={(e) => e.button === 1 && closeUnit(u.id)}
+                  title={u.group ? u.keys.map((k) => tabTitle(tabs.find((x) => x.key === k)!)).join(" · ") : t.kind === "file" ? `${t.file.root}/${t.file.path}` : name}
                 >
-                  {icon}
-                  {tabTitle(t)}
+                  {u.group ? <Tiled size={14} /> : tabIcon(t)}
+                  <span>{tabTitle(t)}</span>
+                  {u.group && <em>외 {u.keys.length - 1}</em>}
                 </button>
                 {/* 고정한 탭은 × 자리에 압정: 누르면 고정을 푼다 (VS Code처럼). 저장 안 한 점이 먼저 */}
-                {pinned.has(t.key) && !f?.dirty ? (
-                  <button type="button" className="tab-x tab-pin" onClick={() => togglePin(t.key)} title="고정 풀기" aria-label={`${tabTitle(t)} 고정 풀기`}>
+                {pin && !dirty ? (
+                  <button type="button" className="tab-x tab-pin" onClick={() => togglePin(u.id)} title="고정 풀기" aria-label={`${name} 고정 풀기`}>
                     <Pin size={12} />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    className={`tab-x${f?.dirty ? " dirty" : ""}`}
-                    onClick={() => closeTab(t.key)}
-                    title={`닫기${hint("closeTab")}`}
-                    aria-label={`${tabTitle(t)} 닫기`}
+                    className={`tab-x${dirty ? " dirty" : ""}`}
+                    onClick={() => closeUnit(u.id)}
+                    title={u.group ? "칸 모두 닫기" : `닫기${hint("closeTab")}`}
+                    aria-label={`${name} 닫기`}
                   >
-                    {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
+                    {dirty ? <i className="dirty-dot" /> : <Close size={12} />}
                   </button>
                 )}
               </div>,
@@ -1493,7 +1839,7 @@ export default function App() {
             ];
           })}
           {/* 고른 탭이 없으면 새 탭은 맨 끝에 붙는다 */}
-          {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
+          {dropTab && !unit && <DropGhost paths={dropTab} />}
         </div>
         {/* 마지막 탭 바로 뒤의 + = 홈 폴더(~)에서 새 터미널 · 새 에이전트 (2026-12-29 「상단의 탭 오른쪽에도 + 버튼, 열리는 위치는 ~」).
             탭 줄 밖에 둬서 탭이 많아 밀려도 오른쪽 끝에 남고, 탭이 하나도 없어도 보인다 (도크의 + 가 프로젝트 추가가 되어 여는 곳이 여기뿐이다).
@@ -1514,14 +1860,15 @@ export default function App() {
           <Plus size={16} />
         </button>
         </div>
-        {tabMenu && tabs.some((t) => t.key === tabMenu.key) && (
+        {tabMenu && units.some((u) => u.id === tabMenu.key) && (
           <TabMenu
-            tab={tabs.find((t) => t.key === tabMenu.key)!}
-            keys={tabs.map((t) => t.key)}
-            pinned={pinned}
+            id={tabMenu.key}
+            tab={tabs.find((t) => t.key === tabMenu.key)}
+            keys={units.map((u) => u.id)}
+            pinned={new Set(units.filter((u) => pinned.has(u.keys[0])).map((u) => u.id))}
             at={tabMenu.at}
             onClose={() => setTabMenu(null)}
-            onCloseTab={closeTab}
+            onCloseTab={closeUnit}
             onCloseTabs={closeTabs}
             canReopen={closedTabs.current.length > 0}
             onReopen={reopenTab}
@@ -1552,120 +1899,18 @@ export default function App() {
           />
         )}
 
-        <div className={`stage${activeTab?.kind === "agent" || activeTab?.kind === "term" || !activeTab ? " flat" : ""}`}>
-          {editorWanted && (
-            <div className={`ed-wrap${activeFile ? "" : " off"}`}>
-              <Suspense fallback={<div className="stage-empty">편집기 여는 중…</div>}>
-                <Workspace
-                  ref={ws}
-                  request={request}
-                  active={activeFile}
-                  appDark={theme === "dark"}
-                  statusSlot={statusSlot}
-                  onFlags={(key, f) => setFlags((x) => ({ ...x, [key]: f }))}
-                  onFailed={(key, message) => {
-                    removeTab(key, false);
-                    say(message);
-                  }}
-                  onClosed={removeTab}
-                  onShow={setActive}
-                  onSaved={() => setStamp((n) => n + 1)}
-                  onQuickOpen={openQuick}
-                  onOpenFile={(root, path) => openFile({ root, path })}
-                />
-              </Suspense>
-            </div>
-          )}
-          {activeTab?.kind === "agent" && (
-            <AgentTab
-              key="agent"
-              agent={activeAgent}
-              title={activeTab.title}
-              tabPane={activeTab.id.includes("/") ? null : activeTab.id}
-              dark={theme === "dark"}
-              error={pane ? errors[pane] : undefined}
-              restarting={!!pane && restarting.includes(pane)}
-              focusKey={termFocus}
-              onOpenFile={openFile}
-              roots={allRoots}
-              paste={paste?.id === activeTab.id ? paste : null}
-            />
-          )}
-          {activeTab?.kind === "term" && (
-            <div className="term-tab" key={activeTab.key}>
-              <Suspense fallback={<div className="stage-empty">터미널 여는 중…</div>}>
-                <AgentTerminal
-                  pane={activeTab.pane}
-                  cwd={isKeep(activeTab.pane) ? undefined : activeTab.cwd}
-                  shell={isKeep(activeTab.pane)}
-                  dark={theme === "dark"}
-                  focusKey={termFocus}
-                  onOpenFile={openFile}
-                  roots={allRoots}
-                />
-              </Suspense>
-            </div>
-          )}
-          {activeTab?.kind === "todo" && todos?.on && (
-            <Suspense fallback={null}>
-              <TodoView
-                list={todos}
-                onList={setTodos}
-                agents={agents}
-                roots={allRoots.filter((r) => !noteRootsRef.current.has(r))}
-                onRun={todoRun}
-                onTalk={(t) => void todoTalk(t)}
-                onFile={(abs) => openFile({ root: abs.slice(0, abs.lastIndexOf("/")), path: base(abs) })}
-                onSettings={(source) => {
-                  if (source) showTodoSource(source);
-                  showSettingsSection("todo");
-                  openSettings();
-                }}
-                say={say}
-              />
-            </Suspense>
-          )}
-          {activeTab?.kind === "settings" && (
-            <SettingsView
-              theme={theme}
-              onTheme={setTheme}
-              onEditor={(p) => ws.current?.setEditor(p)}
-              onResetOrder={resetAgentOrder}
-              projects={projects}
-              agentRoots={roots}
-              onAddProject={() => void addProject()}
-              onAddGithub={() => setAdding({ step: "github" })}
-              onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
-              onTodo={openTodo}
-              todoLists={todos?.lists ?? []}
-            />
-          )}
-          {/* 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다 */}
-          {tabs.map(
-            (t) =>
-              t.kind === "git" && (
-                <div key={t.key} className={`gg-wrap${t.key === activeTab?.key ? "" : " off"}`}>
-                  <GitGraph
-                    root={t.root}
-                    roots={allRoots.filter((r) => !noteRoots.has(r))}
-                    active={t.key === activeTab?.key}
-                    onRoot={(r) => {
-                      closeTab(t.key);
-                      openGit(r);
-                    }}
-                    onOpenFile={openFile}
-                    stamp={stamp}
-                    agentsHere={desks.filter((d) => d.cwd === t.root || d.cwd.startsWith(`${t.root}/`)).length}
-                    agentsIn={agents
-                      .filter((a) => a.lead.cwd === t.root || a.lead.cwd.startsWith(`${t.root}/`))
-                      .map((a) => ({ id: a.lead.id, title: a.lead.title, cwd: a.lead.cwd, status: a.lead.status }))}
-                    onAsk={askAgent}
-                    onChanged={() => setStamp((n) => n + 1)}
-                    appDark={theme === "dark"}
-                  />
-                </div>
-              ),
-          )}
+        <Tiles
+          className={!split && (activeTab?.kind === "agent" || activeTab?.kind === "term" || !activeTab) ? "flat" : ""}
+          tiles={tiles}
+          tree={unit?.group?.tree ?? null}
+          on={active}
+          zoom={!!unit?.group?.zoom}
+          strip={strip}
+          onFocus={show}
+          onEnter={focusTerm}
+          onTree={(tree) => setLine(tabsRef.current, groupsRef.current.map((g) => (g.id === unit?.id ? { ...g, tree } : g)))}
+          onLand={land}
+        >
           {/* 고른 탭이 없으면 시작 화면: 최근 폴더에서 바로 시작 + 쓴 토큰 통계 (2026-12-17 캔버스 「Skein 시안 모음」 › 빈 화면 통계의
               A-3 「적용해줘」. 그 전에는 「왼쪽에서 에이전트를 골라요」 안내만, 사무실은 2026-12-16에 뺐다) */}
           {!activeTab && (
@@ -1676,7 +1921,7 @@ export default function App() {
             />
           )}
           {toast && <div className="toast">{toast}</div>}
-        </div>
+        </Tiles>
       </main>
 
       <footer className="statusbar">
@@ -1706,6 +1951,7 @@ export default function App() {
       </footer>
 
       <Tips />
+      <CarryLayer />
       <Chatter agents={agents} activities={activities} on={settings.chatter} />
       {setup && <AgentSetup onDone={() => setSetup(false)} />}
       {adding && (
@@ -1916,7 +2162,9 @@ function AddMenu(props: {
  * 에이전트·터미널 탭은 탭만 닫혀서 에이전트는 계속 돈다
  */
 function TabMenu(props: {
-  tab: Tab;
+  /** 탭 줄에서의 열쇠 (여러 칸 탭이면 묶음 번호)와 그 탭 (여러 칸 탭이면 없다: 경로 복사 · 에이전트 종료는 칸 하나의 일이다) */
+  id: string;
+  tab?: Tab;
   keys: string[];
   /** 고정한 탭: 여러 탭 닫기에서 빠진다 */
   pinned: Set<string>;
@@ -1936,7 +2184,7 @@ function TabMenu(props: {
 }) {
   const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs } = props;
   const agent = props.agent?.lead;
-  const tabKey = tab.key;
+  const tabKey = props.id;
   /** 「에이전트 종료」(일하는 중이면 「다시 켜기」도)를 누르고 한 번 더 묻는 중 */
   const [asking, setAsking] = useState<Asking>(null);
   // 다시 누를 단추가 없다 (":not(*)"는 아무것도 안 맞는다): 탭을 누르면 메뉴가 닫히고, 다른 탭을 오른쪽 클릭하면 그 탭에서 다시 열린다
@@ -1959,7 +2207,8 @@ function TabMenu(props: {
   return (
     <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
       <button type="button" role="menuitem" onClick={run(() => onCloseTab(tabKey))}>
-        <Close size={14} /> 닫기{key("closeTab") && <span className="menu-key">{key("closeTab")}</span>}
+        <Close size={14} /> {tab ? "닫기" : "칸 모두 닫기"}
+        {tab && key("closeTab") && <span className="menu-key">{key("closeTab")}</span>}
       </button>
       <button type="button" role="menuitem" disabled={!left.length && !right.length} onClick={run(() => onCloseTabs([...left, ...right], tabKey))}>
         <CloseOthers size={14} /> 다른 탭 닫기
@@ -1986,7 +2235,7 @@ function TabMenu(props: {
       >
         <Pin size={14} /> {isPinned ? "고정 풀기" : "탭 고정"}
       </button>
-      {tab.kind === "file" && (
+      {tab?.kind === "file" && (
         <button type="button" role="menuitem" onClick={run(() => props.onCopyPath(tab))} title="저장소에서부터의 경로와 커서 줄 (src/App.tsx:285)">
           <Copy size={14} /> 경로 복사
         </button>

@@ -39,6 +39,8 @@ type Props = {
   appDark: boolean;
   /** 지금 보이는 탭. 안 보이는 동안은 다시 읽지 않고, 돌아왔을 때 그사이 바뀐 게 있으면 그때 읽는다. */
   active: boolean;
+  /** 보고 있는 칸 (칸이 하나면 `active`와 같다): 비교 칸이 창 전체 키(Esc · ⌥↑↓)를 듣는다 */
+  focused: boolean;
   /** 이 저장소에서 일하는 에이전트 (비교 칸의 AI 단추로 고른 줄을 붙일 곳, 되돌릴 때 일하는 중이면 알린다) */
   agentsIn: { id: string; title: string; cwd: string; status: string }[];
   /** 그 에이전트 입력칸에 글을 붙인다 */
@@ -325,10 +327,11 @@ export default function GitGraph(props: Props) {
         </label>
         {graph && (
           <span className="chip" title="지금 브랜치">
-            <Branch size={12} /> {graph.branch}
+            <Branch size={12} />
+            <span>{graph.branch}</span>
           </span>
         )}
-        <span className="muted small">
+        <span className="muted small gg-many">
           {graph ? `커밋 ${rows.filter((r) => r.sha).length}${graph.more ? "+" : ""}` : "읽는 중…"}
         </span>
         {ops.busy && (
@@ -648,7 +651,7 @@ export default function GitGraph(props: Props) {
                   file={diff.file}
                   sha={diff.sha}
                   appDark={props.appDark}
-                  active={props.active}
+                  active={props.focused}
                   onClose={() => setDiff(null)}
                   pairPct={pairPct}
                   onPairPct={setPairPct}

@@ -10,6 +10,7 @@ import { AskCard } from "./askCard";
 import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
 import { useSpeech } from "./chatter";
+import { grab, lift, outOfList, type Carried } from "./tiles";
 import {
   Bell,
   BellOff,
@@ -328,6 +329,8 @@ type PanelProps = {
   projects: string[];
   /** 더한 프로젝트를 목록에서 뺀다 (폴더는 그대로) */
   onRemoveProject: (root: string) => void;
+  /** 줄이나 동그라미를 가운데로 끌면 칸이 된다: 끌고 갈 것 (tiles.tsx, 2026-12-30) */
+  carry: (what: Desk | Shell, el: Element) => Carried;
   /** 그 프로젝트 폴더에서 새 에이전트·터미널 (탭 줄 + 메뉴를 그 자리에 연다) */
   onNewIn: (folder: string, at: DOMRect) => void;
   /** 머리(에이전트 N) 없이: 도크 머리(로고 · 에이전트 | 파일 | 찾기 탭 · 접기)는 App이 그린다 (2026-12-16) */
@@ -457,18 +460,46 @@ export function AgentsPanel(props: PanelProps) {
    * 안 골라졌다 (2026-12-21 「에이전트를 클릭하면 드래그하는 모양으로 바뀌는데 … 선택이 안되고」).
    * 포인터 이벤트 대신 마우스 이벤트로 듣는다: 앱이 잠깐 멈춘 사이 다음 줄을 벌써 누르고 있으면 WebKit이 앞 클릭의 pointerup을
    * pointermove로 바꿔 보내서, 끝난 클릭이 끌기로 남아 다음 클릭을 먹고 순서까지 바꿨다. mouseup은 그때도 온다.
+   * `make`를 주면(에이전트) 목록 밖 가운데로 나갔을 때 순서 바꾸기 대신 칸으로 놓을 것을 든다. 도로 들어오면 다시 순서 바꾸기.
    */
-  const startDrag = (e: React.MouseEvent, what: Dragging["what"], key: string, group: string) => {
+  const startDrag = (e: React.MouseEvent, what: Dragging["what"], key: string, group: string, make?: (el: Element) => Carried) => {
     // ⌃+클릭은 오른쪽 클릭이다 (메뉴가 뜨면 놓는 신호가 안 온다)
     if (e.button !== 0 || e.ctrlKey) return;
     const y0 = e.clientY;
-    const row = e.currentTarget.getBoundingClientRect();
+    const el0 = e.currentTarget;
+    const row = el0.getBoundingClientRect();
+    const outside = outOfList(el0);
     let active = false;
+    let went = false;
+    let out: ReturnType<typeof lift> | null = null;
     let target: Drop | null = null;
     const attr = what === "group" ? "data-group-key" : "data-drag-key";
     const move = (m: MouseEvent) => {
       // 놓는 신호를 놓쳤으면 (누르지 않고 움직이는 중) 여기서 끝낸다. `buttons`만 보면 안 된다: 지금 손가락 상태라 앱이 늦으면 끄는 중에도 0이다
-      if (!m.which && !m.buttons) return up();
+      if (!m.which && !m.buttons) {
+        out?.end(false);
+        return up();
+      }
+      // 가운데로 나갔다가 Esc로 그만뒀다
+      if (out?.over()) return;
+      if (make && outside(m)) {
+        if (!out) {
+          went = true;
+          target = null;
+          setDrop(null);
+          setDragging(null);
+          setMenu(null);
+          setGroupMenu(null);
+          out = lift(make(el0));
+        }
+        m.stopPropagation();
+        return out.move(m.clientX, m.clientY);
+      }
+      if (out) {
+        out.end(false);
+        out = null;
+        if (active) setDragging({ what, key, group });
+      }
       if (!active) {
         // 줄 가장자리를 누르다 조금 밀려 나간 것(8px 안)도 끌기가 아니다
         if (Math.abs(m.clientY - y0) < 8 || (m.clientY >= row.top && m.clientY <= row.bottom)) return;
@@ -491,7 +522,8 @@ export function AgentsPanel(props: PanelProps) {
     const up = () => {
       window.removeEventListener("mousemove", move, true);
       window.removeEventListener("mouseup", up, true);
-      if (!active) return;
+      out?.end(true);
+      if (!active && !went) return;
       dragged.current = true;
       window.setTimeout(() => (dragged.current = false), 0);
       setDragging(null);
@@ -652,7 +684,7 @@ export function AgentsPanel(props: PanelProps) {
                           {...props}
                           menuFor={menu?.desk.id ?? null}
                           onMenu={setMenu}
-                          onGrab={(e) => startDrag(e, "agent", key, name)}
+                          onGrab={(e) => startDrag(e, "agent", key, name, (el) => props.carry(a.lead, el))}
                           dragged={dragged}
                         />
                       </div>
@@ -665,6 +697,7 @@ export function AgentsPanel(props: PanelProps) {
                       folder={folderOf.get(name)}
                       on={props.shellOn === sh.pane}
                       onOpen={props.onOpenShell}
+                      carry={props.carry}
                       onEnd={props.onEnd}
                       ending={props.ending.includes(sh.pane)}
                       error={props.errors[sh.pane]}
@@ -742,6 +775,7 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
                 group={name}
                 on={lead === a.lead.id}
                 onSelect={props.onSelect}
+                carry={props.carry}
                 onMenu={(at) => a.lead.pane && setMenu({ desk: a.lead, at })}
               />
             ))}
@@ -755,6 +789,7 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
                   className={`ad-dot ad-shell${sh.program ? " ad-run" : ""}${props.shellOn === sh.pane ? " on" : ""}`}
                   title={`${what} · ${name}`}
                   aria-label={`${what} · ${name}`}
+                  onMouseDown={(e) => grabOut(e, (el) => props.carry(sh, el))}
                   onClick={() => props.onOpenShell(sh)}
                 >
                   <Terminal size={markSize(size)} />
@@ -769,11 +804,19 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
   );
 }
 
+/** 접은 도크의 동그라미 · 터미널 줄을 누른 채 도크 밖 가운데로 나가면 칸으로 놓을 것을 든다 (도크 안에서는 얼마를 움직여도 누른 것이다) */
+const grabOut = (e: React.MouseEvent, make: (el: Element) => Carried) => {
+  const el = e.currentTarget;
+  grab(e, () => make(el), outOfList(el));
+};
+
 /** 동그라미 안 그림의 크기. 짝수로: 홀수면 동그라미 가운데에서 반 픽셀 비켜 선다 */
 const markSize = (dot: number) => Math.round(dot * 0.27) * 2;
 
 /** 접은 도크의 동그라미 하나. 허락 · 안 읽음은 바깥 모서리의 작은 점 (2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
-function Dot(props: { agent: Agent; size: number; group: string; on: boolean; onSelect: (id: string, pin: boolean) => void; onMenu: (at: DOMRect) => void }) {
+function Dot(
+  props: Pick<PanelProps, "onSelect" | "carry"> & { agent: Agent; size: number; group: string; on: boolean; onMenu: (at: DOMRect) => void },
+) {
   const d = props.agent.lead;
   const say = useSpeech(d.id);
   const team = props.agent.helpers.length ? ` · 팀원 ${props.agent.helpers.length}` : "";
@@ -785,6 +828,7 @@ function Dot(props: { agent: Agent; size: number; group: string; on: boolean; on
       data-chat-id={d.id}
       title={say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}${inBackground(d) ? ` · ${deskStatusText(d)}` : ""}`}
       aria-label={`${d.title} · ${props.group} · ${deskStatusText(d)}${team}`}
+      onMouseDown={(e) => grabOut(e, (el) => props.carry(d, el))}
       onClick={() => props.onSelect(d.id, false)}
       onDoubleClick={() => props.onSelect(d.id, true)}
       onContextMenu={(e) => {
@@ -814,6 +858,7 @@ function ShellRow(props: {
   folder?: string;
   on: boolean;
   onOpen: (s: Shell) => void;
+  carry: PanelProps["carry"];
   onEnd: (pane: string) => void;
   ending: boolean;
   error?: string;
@@ -829,6 +874,7 @@ function ShellRow(props: {
         <button
           type="button"
           className={`row t-shell${props.on ? " on" : ""}`}
+          onMouseDown={(e) => grabOut(e, (el) => props.carry(sh, el))}
           onClick={() => props.onOpen(sh)}
           title={`${sh.cwd} · ${what}${sh.mem_mb != null ? ` · ${mb(sh.mem_mb)}` : ""}. Skein을 꺼도 계속 돌아요`}
         >
