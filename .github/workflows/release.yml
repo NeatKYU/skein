@@ -1,6 +1,6 @@
 name: release
 
-# Skein 판이 올라가면(= release.sh가 단 skein-v<판> 태그를 올리면) 두 칩 겸용 앱을 빌드해 GitHub Releases에 .dmg와 .zip을 올린다.
+# Skein 판이 올라가면(= release.sh가 단 skein-v<판> 태그를 올리면) 칩별(Apple Silicon · Intel) .dmg와 .zip을 만들어 GitHub Releases에 올린다.
 # 손으로 돌리면(Actions › release › Run workflow) 시험: 똑같이 만들되 릴리스에는 올리지 않고 그 실행의 Artifacts에만 둔다.
 on:
   push:

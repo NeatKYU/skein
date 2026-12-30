@@ -177,7 +177,7 @@
     `fps=<N>`으로 움직임 횟수를 바꿔 잴 수 있다. 창이 가려지면 WebKit이 그리지 않으니 ggl을 맨 앞에 두고 잰다.
 - 업데이트를 끝까지 해 보기 (2026-12-30, 사용자 앱 · 키퍼와 안 섞이게): 빌드한 `Skein.app`을 둘로 복사해 `Info.plist`의 `CFBundleIdentifier`를 `com.neatkyu.skein.bench`로,
   `CFBundleShortVersionString`을 하나는 지금 판, 하나는 다음 판으로 바꾸고 둘 다 `scripts/sign-app.sh`로 서명한다. 지금 판은 짧은 HOME(`~/.skein-up/Apps`, 빈 `.zshrc`도)에,
-  다음 판은 zip(`ditto -c -k --keepParent`)으로 묶어 로컬 서버의 `/download/skein-v<판>/Skein-<판>-macos-universal.zip`에 두고 `/latest`는 `/tag/skein-v<판>`으로 302.
+  다음 판은 zip(`ditto -c -k --keepParent`)으로 묶어 로컬 서버의 `/download/skein-v<판>/Skein-<판>-macos-apple-silicon.zip`에 두고 (0.16.0까지의 앱은 `-universal.zip`을 찾는다) `/latest`는 `/tag/skein-v<판>`으로 302.
   `open -g --env HOME=… --env ZDOTDIR=… --env SKEIN_UPDATE_FROM=http://127.0.0.1:<포트> --env "GGL_OFFICE_OPEN=root=…&edit=…&selftest=update&shell=1&log=/tmp/…"`.
   이때 받기 2.4초(천천히 주는 서버) → 2.5초 조용히 기다림 → 앱 번호가 바뀌기까지 1~2초, 홀더(터미널)는 같은 프로세스, 키퍼는 새 판, 탭 셋과 친 글이 그대로였다.
   안의 실행 파일은 지금 판 그대로라 켜진 뒤 카드가 한 번 더 뜨는 것이 맞다. 끝나면 사본의 앱 · 키퍼 · 홀더를 끄고 `~/.skein-up`을 지운다.
@@ -246,7 +246,9 @@
   (`~/Library/Mobile Documents/iCloud~md~obsidian`, 옵시디언 앱의 자리)를 켠 뒤 처음 읽을 때 한 번 묻는 것으로 보인다. 다른 앱의 폴더를 훑지 않는 것이 먼저고, 아예 없애려면 사용자가
   시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근 권한에 Skein을 켠다 (Skein 안의 에이전트가 모두 그 권한을 갖게 된다)
 - 나눠 주기 (2026-12-30 「일단 1번처럼 하고싶은데? 사람들한테 dmg 파일 어떻게 줌?」): `skein-v<판>` 태그를 올리면 GitHub Actions(`.github/workflows/release.yml`)가
-  두 칩 겸용 정식 빌드를 자체 서명해 `Skein-<판>-macos-universal.{dmg,zip}`을 그 판의 릴리스로 올린다 (같은 날 「skein버전이 올라가면 release를 올리도록 해줘」: 판마다 묻지 않고 올린다).
+  두 칩의 정식 빌드를 칩별로 자체 서명해 `Skein-<판>-macos-{apple-silicon,intel}.{dmg,zip}`을 그 판의 릴리스로 올린다. 겸용 하나였다가 26MB라 칩별 13MB로 나눴다 (2026-12-30 「dmg 가 실리콘용 인텔용 이렇게 나눠져 있으면」).
+  빌드는 겸용으로 한 번 하고 `lipo -thin`으로 나눈 뒤 다시 서명한다. `install.sh`와 `update.rs`는 `hw.optional.arm64`(Rosetta에 속지 않게 하드웨어)를 보고 맞는 zip을 받는다: 파일 이름은 세 곳이 같아야 한다.
+  **`…-universal.zip`은 지우지 않는다**: 0.15.0 · 0.16.0의 앱 안 업데이트가 그 이름만 찾아서, 없으면 새 판으로 못 올라온다. 판마다 묻지 않고 올린다 (같은 날 「skein버전이 올라가면 release를 올리도록 해줘」).
   하는 일은 `scripts/make-dmg.sh`(만들기, 이 맥에서도 된다: `src-tauri/target/dmg/`, 깔린 Skein은 안 건드린다)와 `make-dmg.sh --publish`(올리기). 릴리스 글 = `scripts/release-notes.md` + 태그 메시지의 커밋 제목.
   서명은 이 맥과 같은 인증서여야 받은 사람의 폴더 허락이 판이 바뀌어도 남는다: 비밀 값 `SKEIN_SIGNING` (넣는 법은 `sign-app.sh` 맨 위). Actions › release › Run workflow는 시험(올리지 않고 Artifacts에만).
   쓰던 사람은 앱의 업데이트 카드로 (0.15.0부터, 위 표의 「앱 안에서 업데이트」 줄). 처음 받는 사람은 터미널 한 줄(저장소 맨 위 `install.sh`, zip을 받는다)이나 Releases의 dmg. curl로 받으면 격리 표시가 없어 바로 열리고, 브라우저로 받은 dmg는 공증이 없어
@@ -330,7 +332,7 @@
   herdr 0.9.5를 잠깐 깔아 같은 조건(이 저장소 하나, 뒤에서 켜고 1~2분 뒤, 창은 뒤에)으로 쟀다. 재기 `office-tauri/scripts/measure-app.py`
   (그 앱 몫 프로세스 = 앱 pid + macOS가 그 앱 책임으로 치는 것 + 경로 조각. phys_footprint 합, 60초 CPU, 셸·그 안의 명령은 뺀다).
   Skein 9.7MB · 146MB · 0.13%, 터미널 4개 176MB · 0.03% / Orca 649MB · 880MB · 3.2%, 975MB · 1.8% / herdr 22MB · 16MB · 0.6%, 17MB · 0.6% (터미널 앱 빼고).
-  README의 설치 크기는 2026-12-30에 나눠 주는 겸용 앱으로 바꿨다: 0.15.0의 zip을 푼 앱 26.3MB(실행 파일 25.1MB = arm64 + x86_64), 받는 zip 11.7MB. 그 전에는 이 맥에서 빌드한 한 칩용 크기(12MB)라 받은 사람 것과 달랐다.
+  README의 설치 크기는 나눠 주는 Apple Silicon용으로 잰다 (Orca 649MB도 Apple Silicon용): 2026-12-30 0.15.0 기준 12.6MB(Intel용 13.9MB, 겸용 26.3MB), 받는 zip 5.7MB. 12-11의 9.7MB에서 는 3MB는 우리 코드 몫이다(딸린 꾸러미 수는 470 그대로, Rust 1.15만 → 2.5만 줄).
   앱 `kill -9` 뒤 터미널은 셋 다 살고, 뒤에서 쥔 프로세스(키퍼 / `orca-terminal-host` / herdr 서버)까지 죽이면 Skein만 산다.
   다시 잴 때 주의: Skein은 사용자 키퍼 · 웹뷰 저장소 · 브리지(포트 47821)와 섞이지 않게 번들 식별자만 바꾼 사본(`com.neatkyu.skein.bench`,
   임시 서명)을 짧은 HOME(`~/.skein-bench`)으로 켠다 (스크래치 폴더 HOME은 `keep.sock` 경로가 104바이트를 넘어 키퍼가 못 뜬다).

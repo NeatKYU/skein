@@ -29,7 +29,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><h3>26MB</h3><sub>설치 크기<br>Orca의 25분의 1</sub></td>
+    <td align="center" width="25%"><h3>13MB</h3><sub>설치 크기<br>Orca의 50분의 1</sub></td>
     <td align="center" width="25%"><h3>146MB</h3><sub>메모리<br>Orca의 6분의 1</sub></td>
     <td align="center" width="25%"><h3>0.13%</h3><sub>가만히 둔 CPU<br>Orca보다 24배 적게</sub></td>
     <td align="center" width="25%"><h3>kill -9</h3><sub>앱도 키퍼도 죽여 봐요<br>에이전트는 살아 있어요</sub></td>
@@ -51,7 +51,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 
 | | **Skein** | Orca 1.4.304 | herdr 0.9.5 |
 |---|---|---|---|
-| 설치 크기 | 26MB | 649MB (25배) | **22MB** + 터미널 앱 |
+| 설치 크기 | **12.6MB** | 649MB (52배) | 22MB + 터미널 앱 |
 | 메모리, 프로젝트 하나를 연 채 가만히 | **146MB** | 880MB (6.0배) | 16MB + 터미널 앱 |
 | 메모리, 터미널 4개를 띄운 채 | **176MB** | 975MB (5.5배) | 17MB + 터미널 앱 |
 | CPU, 가만히 둔 60초 평균 | **0.13%** | 3.2% | 0.6% |
@@ -59,7 +59,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 | 앱을 강제로 끄면 | 계속 돎 | 계속 돎 | 계속 돎 |
 | 뒤에서 터미널을 쥔 프로세스까지 죽으면 | **계속 돎** | 꺼짐 | 꺼짐 |
 
-- **Electron 없이, Rust와 macOS WebKit으로.** Chromium을 통째로 싣고 다니지 않아요. 키퍼 · 홀더 · 폰 브리지에 Apple Silicon용과 Intel용을 다 넣고도 26MB, 내려받는 파일은 12MB예요.
+- **Electron 없이, Rust와 macOS WebKit으로.** Chromium을 통째로 싣고 다니지 않아요. 키퍼 · 홀더 · 폰 브리지를 다 넣고도 12.6MB, 내려받는 파일은 6MB예요.
 - **가만히 있으면 정말 가만히.** 바뀐 게 있을 때만 다시 그리고, 상태 링의 맥박 빛은 macOS Core Animation이 돌려서 CPU를 거의 안 써요.
 - **무엇이 죽어도 에이전트는 살아요.** 자리마다 1.2MB짜리 홀더가 터미널을 쥐고 있어서, 앱과 키퍼를 둘 다 `kill -9`로 꺼도 에이전트는 하던 일을 계속해요.
   같은 시험에서 Orca와 herdr의 터미널은 꺼졌어요. Skein을 새 판으로 다시 깔 때도 에이전트는 그대로예요.
@@ -78,7 +78,7 @@ Claude Code · Codex를 비롯한 코딩 에이전트 24종을 프로젝트마�
 - 터미널 4개는 Skein 셸 자리 4개, `orca terminal create` 4번, herdr 칸 4개예요.
 - 살아남기: 터미널에서 `sleep`을 돌려 두고 앱을 `kill -9`로 끈 뒤, 뒤에서 터미널을 쥔 프로세스(Skein 키퍼, Orca `orca-terminal-host`, herdr 서버)도 `kill -9`로 껐어요.
 - 메모리와 CPU는 그때 판으로 잰 값이에요. 설치 크기만 2026-12-30에 [Releases](https://github.com/NeatKYU/skein/releases)의 앱으로 다시 쟀어요.
-  두 칩 겸용이라 26MB이고, 12-11에 한 칩용으로 쟀을 때는 9.7MB였어요. Orca는 Apple Silicon용만 든 앱이에요.
+  Skein과 Orca 모두 Apple Silicon용이에요. Skein의 Intel용은 13.9MB예요.
   재는 스크립트: [`office-tauri/scripts/measure-app.py`](office-tauri/scripts/measure-app.py)
 
 </details>
@@ -211,7 +211,7 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 
 ## 설치
 
-Apple Silicon과 Intel 맥 모두 돼요. 터미널에 한 줄 붙여 넣으면 `/Applications/Skein.app`에 깔리고 바로 켜져요.
+Apple Silicon과 Intel 맥 모두 돼요. 터미널에 한 줄 붙여 넣으면 이 맥에 맞는 것으로 `/Applications/Skein.app`에 깔리고 바로 켜져요.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh
@@ -220,7 +220,15 @@ curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh
 **업데이트**는 앱이 알려 줘요. 새 판이 나오면 왼쪽 목록 아래에 카드가 뜨고, 「업데이트」를 누르면 뒤에서 받은 뒤 Skein이 저절로 꺼졌다 켜져요.
 열어 둔 탭과 쓰던 글은 그대로 이어지고 에이전트는 꺼지지 않아요. 저장하지 않은 파일이 있으면 저장할 때까지 기다려요. 0.14.0까지의 판에는 이 카드가 없으니 위의 한 줄을 한 번 더 붙여 넣어 주세요.
 
-**dmg로 깔려면** [Releases](https://github.com/NeatKYU/skein/releases)에서 `Skein-…-macos-universal.dmg`를 받아 `Skein`을 `Applications`로 끌어다 놓아요.
+**dmg로 깔려면** [Releases](https://github.com/NeatKYU/skein/releases)에서 내 맥에 맞는 파일을 받아 `Skein`을 `Applications`로 끌어다 놓아요.
+
+| 내 맥 | 받을 파일 |
+|---|---|
+| Apple Silicon (M1부터) | `Skein-…-macos-apple-silicon.dmg` |
+| Intel | `Skein-…-macos-intel.dmg` |
+
+어느 쪽인지 모르면 화면 왼쪽 위 사과 메뉴의 「이 Mac에 관하여」를 봐요. 칩이 `Apple M…`이면 Apple Silicon이에요.
+
 아직 애플 공증을 받지 않아서 처음 열 때 「Apple에서 확인할 수 없음」 창이 떠요. **완료**를 누르고 `시스템 설정 → 개인정보 보호 및 보안` 맨 아래에서 **그래도 열기**를 누르면, 다음부터는 그냥 열려요.
 
 처음 켜면 쓸 에이전트를 고르는 창이 뜨고 (이 맥에 깔린 것은 미리 켜져 있어요), 왼쪽 위 「프로젝트 추가」 단추로 폴더나 GitHub 저장소를 더하면 시작이에요.
@@ -241,7 +249,7 @@ sh scripts/install-app.sh --release --open
 
 처음 빌드는 몇 분 걸려요. 끝나면 `/Applications/Skein.app`에 깔리고 뒤에서 켜져요.
 새 판은 `git pull` 뒤에 `npm install && sh scripts/install-app.sh --release --open`을 다시. 나눠 줄 `.dmg`는 `bash scripts/make-dmg.sh`로 만들어요.
-판은 `skein-v0.16.0` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
+판은 `skein-v0.16.1` 같은 태그로 남고, 판마다 바뀐 것은 `git tag -n30 --sort=-v:refname 'skein-v*'`로 봐요.
 
 </details>
 

@@ -1,7 +1,7 @@
 //! 앱 안에서 새 판으로 바꾸기 (2026-12-30 「앱 켜놓으면 배너뜨면서 업데이트 하라고 뜨던데 그거 어케 하는거임?」 → 캔버스 「업데이트 배너 (12-30)」 시안 1
 //! 「다 다운로드 받으면 알아서 껐다 켜지도록」). 저장소 맨 위 `install.sh`가 하던 일을 앱 안에서 한다:
 //! 1. 확인 `check`: GitHub의 `releases/latest`가 넘겨주는 주소 끝의 태그(`skein-v0.15.0`)만 본다. API가 아니라서 시간당 60번 한도가 없다.
-//! 2. 받기 `fetch`: zip을 `<앱 데이터 폴더>/update/`에 받아 풀고, 지금 앱과 같은 이름 + 우리 인증서(`CERT`)로 서명한 것인지 본다.
+//! 2. 받기 `fetch`: 이 맥의 칩에 맞는 zip을 `<앱 데이터 폴더>/update/`에 받아 풀고, 지금 앱과 같은 이름 + 우리 인증서(`CERT`)로 서명한 것인지 본다.
 //!    curl로 받아서 macOS 격리 표시가 붙지 않는다 (브라우저로 받은 dmg처럼 「확인할 수 없음」 창이 뜨지 않는다).
 //! 3. 바꾸기 `restart`: 지금 앱을 옆으로 치우고 새 앱을 그 자리에 놓는다 (이름만 바꾸는 것이라 순간이고, 못 놓으면 되돌린다).
 //!    그다음 앱이 꺼지기를 기다렸다가 새 앱을 켜는 셸 하나를 남기고 끈다.
@@ -171,6 +171,20 @@ fn length(headers: &str) -> Option<u64> {
     })
 }
 
+/// 이 맥의 칩에 맞는 파일 이름. Apple Silicon에서 Intel용을 잘못 깔아 Rosetta로 돌고 있어도 다음 판부터는 맞는 것을 받게, 앱이 아니라 하드웨어를 본다
+fn chip() -> &'static str {
+    let mut arm: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    // Intel 맥에는 이 값이 없어서 실패한다 (0으로 남는다)
+    let ok = unsafe { libc::sysctlbyname(c"hw.optional.arm64".as_ptr(), &mut arm as *mut libc::c_int as *mut libc::c_void, &mut len, std::ptr::null_mut(), 0) };
+    if ok == 0 && arm == 1 { "apple-silicon" } else { "intel" }
+}
+
+/// 받을 zip. 이름은 `scripts/make-dmg.sh`와 같아야 한다
+fn zip_url(from: &str, version: &str, chip: &str) -> String {
+    format!("{from}/download/skein-v{version}/Skein-{version}-macos-{chip}.zip")
+}
+
 /// 새 판을 받아 풀고 확인한다. `on`은 받은 % (바뀔 때만)
 pub fn fetch(version: &str, on: impl Fn(u8)) -> Result<(), Failed> {
     if numbers(version).is_none() {
@@ -207,7 +221,7 @@ fn fetch_into(at: &Path, app: &Path, version: &str, on: impl Fn(u8)) -> Result<(
         .arg(&head)
         .arg("-o")
         .arg(&zip)
-        .arg(format!("{}/download/skein-v{version}/Skein-{version}-macos-universal.zip", from()))
+        .arg(zip_url(&from(), version, chip()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -358,6 +372,16 @@ mod tests {
         for odd in ["0.15", "0.15.0.1", "0.15.0/../x", "0.15.+1", "0.15.0-beta", "0..1"] {
             assert_eq!(newer(&tag(odd), "0.14.0"), None, "{odd}");
         }
+    }
+
+    #[test]
+    fn picks_the_file_for_this_chip() {
+        // 이 시험을 도는 맥의 칩 (Rosetta로 돌린 시험이면 다를 수 있다)
+        assert_eq!(chip(), if cfg!(target_arch = "aarch64") { "apple-silicon" } else { "intel" });
+        assert_eq!(zip_url(RELEASES, "0.17.0", "intel"), "https://github.com/NeatKYU/skein/releases/download/skein-v0.17.0/Skein-0.17.0-macos-intel.zip");
+        // 올리는 쪽과 이름이 같은지
+        let make = include_str!("../../scripts/make-dmg.sh");
+        assert!(make.contains("CHIPS=(apple-silicon intel)") && make.contains("NAME=\"Skein-$VERSION-macos\"") && make.contains("$NAME-$chip.zip"));
     }
 
     #[test]

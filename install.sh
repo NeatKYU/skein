@@ -1,7 +1,7 @@
 #!/bin/sh
 # Skein 설치 · 업데이트:
 #   curl -fsSL https://raw.githubusercontent.com/NeatKYU/skein/main/install.sh | sh
-# 가장 새 Skein을 GitHub Releases에서 받아 /Applications에 깔고 켠다. 다시 실행하면 새 판으로 바뀐다.
+# 가장 새 Skein을 GitHub Releases에서 이 맥의 칩에 맞는 것으로 받아 /Applications에 깔고 켠다. 다시 실행하면 새 판으로 바뀐다.
 # curl로 받은 파일에는 macOS 격리 표시(quarantine)가 붙지 않아서, 브라우저로 받았을 때 뜨는
 # 「Apple에서 확인할 수 없음」 창 없이 바로 열린다.
 #   SKEIN_APP_DIR=폴더   앱을 둘 곳 (기본: /Applications, 쓸 수 없으면 ~/Applications)
@@ -23,11 +23,19 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 
-# 릴리스 목록에서 가장 새 Skein .zip을 고른다
+# 이 맥의 칩. uname은 Rosetta로 도는 터미널에서 Apple Silicon도 x86_64라고 답해서 하드웨어에 묻는다
+CHIP=intel
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then CHIP=apple-silicon; fi
+
+# 릴리스 목록에서 가장 새 Skein .zip을 고른다. 칩별 파일이 없으면 두 칩용(universal)을 받는다
 URL="${SKEIN_ZIP_URL:-}"
 if [ -z "$URL" ]; then
-  URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=30" \
-    | grep -o 'https://[^"]*/Skein-[0-9.]*-macos-universal\.zip' | head -n 1 || true)"
+  LIST="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=30" \
+    | grep -o 'https://[^"]*/Skein-[0-9.]*-macos-[a-z-]*\.zip' || true)"
+  for KIND in "$CHIP" universal; do
+    URL="$(printf '%s\n' "$LIST" | grep -- "-macos-$KIND\.zip" | head -n 1 || true)"
+    if [ -n "$URL" ]; then break; fi
+  done
 fi
 if [ -z "$URL" ]; then
   echo "받을 Skein을 찾지 못했어요: https://github.com/$REPO/releases" >&2
